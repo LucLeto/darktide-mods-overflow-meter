@@ -15,19 +15,15 @@
 -- game restores without a reason (`<nil>`) are labelled by the mod and summed onto `<nil>`
 -- (`MOD_TAG_REASONS`), as are labels the mod splits off a reason. Every tracked archetype's
 -- modules label their sources. Most Skitarii talents restore under the one reason
--- `cryptic_talent`, and Veteran talents share `talent_toughness_1` and `talent_toughness_3`, so the
+-- `cryptic_talent` and all of the Sister Novitiate's under `dauntless_talent`, and Veteran talents
+-- share `talent_toughness_1` and `talent_toughness_3`, so the
 -- game's side splits those reasons by the buff template that restored, found on the call stack
 -- (`SPLIT_REASONS`).
 --
--- It also records, for every restore the server applied before the mod saw it (kills, procs, the
--- lunge), whether the replicated bar already showed it, and the overflow the old headroom read
--- (the current bar) and the new one (`record_headroom`) gave. That part works on a client too, so
--- multiplayer missions show how often the bar is ahead of the event.
---
--- On a client several such restores can arrive before the bar shows the first one (a sweep that
--- kills three), and each then finds the same missing Toughness. A restore is `stacked` when the
--- bar has not moved since an earlier restore it did not show yet; `alt` is the overflow with
--- what those earlier restores took up subtracted from the bar. Only measured, not counted.
+-- It also sums, for every restore the server applied before the mod saw it (kills, procs, the lunge),
+-- the overflow the plain bar would have given next to the one counted (`record_headroom`). That part
+-- works on a client too, so multiplayer missions show how much the headroom's bookkeeping changes. A
+-- client also logs every source the mod counted (`[OFM] client source=…`).
 --
 -- Three diagnostics follow the at-full gaps. Per reason, the game's calls are counted as full
 -- (nothing restored) or partial (clamped in part), with the time each kind covered: the gap to
@@ -40,9 +36,9 @@
 --
 -- Loaded by `OverflowMeter.lua` while `DEBUG_TRUTH` is on and stored as `mod._debug_truth`.
 -- Remove before release, together with its load line, its three calls there, the `record_sample`
--- calls in the HUD element, the `record_mod` calls in `OverflowMeter_pulses_zealot.lua`, `OverflowMeter_pulses_psyker.lua`,
--- `OverflowMeter_pulses.lua`, `OverflowMeter_pulses_veteran.lua` and the HUD element, the source
--- labels passed in `OverflowMeter_pulses.lua` and `OverflowMeter_pulses_veteran.lua` (with the
+-- calls in the HUD element, the `record_mod` and `record_headroom` calls in the pulse modules and the
+-- HUD element, the source labels and `continuous_parts` in `OverflowMeter_pulses_dauntless.lua`, the
+-- source labels passed in `OverflowMeter_pulses.lua` and `OverflowMeter_pulses_veteran.lua` (with the
 -- latter's `continuous_parts`), and the warp profile line in `OverflowMeter_sources_psyker.lua`.
 -- module: OverflowMeter_debug_truth
 -- alias: Truth
@@ -53,7 +49,6 @@ local Stats = mod._stats
 local Managers = Managers
 local debug_getinfo = debug and debug.getinfo
 local debug_getlocal = debug and debug.getlocal
-local math_abs = math.abs
 local math_floor = math.floor
 local next = next
 local pairs = pairs
@@ -72,7 +67,8 @@ local ALLY_REASONS = {
     shared = true,
     adamant_buff_drone = true,
     psyker_sphere = true,
-    pinning_dog_kills_buff_allies = true
+    pinning_dog_kills_buff_allies = true,
+    dauntless_banner = true
 }
 
 --- Mod labels for sources the game restores without a reason, or under a reason it shares with
@@ -102,6 +98,9 @@ local SPLIT_REASONS = {
     veteran = {
         talent_toughness_1 = true,
         talent_toughness_3 = true
+    },
+    dauntless = {
+        dauntless_talent = true
     }
 }
 
@@ -189,11 +188,6 @@ local SAMPLE_BUCKET_LABELS = {
     "all",
     "continuous"
 }
-
---- Missing Toughness at the last restore the server applied before the mod saw it, and what the
--- restores since the bar last moved took up without the bar showing it yet.
-local last_damage = nil
-local unshown = 0
 
 --- Below this many Toughness points the bar counts as full, and a change as none.
 local EPSILON = 0.5
@@ -486,18 +480,13 @@ Truth.record_sample = function (damage, max_toughness, continuous_active)
     end
 end
 
---- Adds how the bar looked when a restore the server already applied reached the mod.
--- `full` when the bar was full at the last sample and still is, `refilled` when it already rose
--- by at least half of what the restore could fill, `pending` otherwise. `stacked` and the `alt`
--- overflow measure restores that arrive before the bar shows an earlier one: the bar has not moved
--- since that restore, is not full and was not ahead of the last sample for either.
+--- Adds one restore the server applied before the mod saw it: its overflow by the plain bar and as
+-- counted, and whether the bar was full when it arrived.
 -- ?string: source label of the source
 -- number: wanted wanted restore in Toughness points
 -- number: damage missing Toughness when the restore arrived
--- number: sample_damage missing Toughness at the last sample
--- number: old_excess wanted minus the current missing Toughness (the old headroom read)
--- number: new_excess the excess counted now
-Truth.record_headroom = function (source, wanted, damage, sample_damage, old_excess, new_excess)
+-- number: excess the overflow counted
+Truth.record_headroom = function (source, wanted, damage, excess)
     local key = source or "<untagged>"
     local entry = headroom[key]
 
@@ -505,55 +494,16 @@ Truth.record_headroom = function (source, wanted, damage, sample_damage, old_exc
         entry = {
             events = 0,
             full = 0,
-            refilled = 0,
-            pending = 0,
-            stacked = 0,
-            old_overflowed = 0,
-            new_overflowed = 0,
-            alt_overflowed = 0
+            bar_overflowed = 0,
+            overflowed = 0
         }
         headroom[key] = entry
     end
 
-    local fillable = wanted < sample_damage and wanted or sample_damage
-
-    if sample_damage < EPSILON and damage < EPSILON then
-        entry.full = entry.full + 1
-    elseif fillable >= EPSILON and sample_damage - damage >= 0.5 * fillable then
-        entry.refilled = entry.refilled + 1
-    else
-        entry.pending = entry.pending + 1
-    end
-
-    -- The new read is below the old one only when the bar is ahead of the last sample, so it
-    -- already shows this restore and the earlier ones.
-    local ahead = new_excess < old_excess
-
-    if not last_damage or math_abs(damage - last_damage) >= EPSILON then
-        unshown = 0
-    end
-
-    local alt_excess = new_excess
-
-    if not ahead and unshown > 0 and damage >= EPSILON then
-        local alt_headroom = damage - unshown
-
-        alt_excess = wanted - (alt_headroom > 0 and alt_headroom or 0)
-        entry.stacked = entry.stacked + 1
-    end
-
-    if ahead then
-        unshown = 0
-    else
-        unshown = unshown + wanted - (alt_excess > 0 and alt_excess or 0)
-    end
-
-    last_damage = damage
-
     entry.events = entry.events + 1
-    entry.old_overflowed = entry.old_overflowed + (old_excess > 0 and old_excess or 0)
-    entry.new_overflowed = entry.new_overflowed + (new_excess > 0 and new_excess or 0)
-    entry.alt_overflowed = entry.alt_overflowed + (alt_excess > 0 and alt_excess or 0)
+    entry.full = entry.full + (damage < EPSILON and 1 or 0)
+    entry.bar_overflowed = entry.bar_overflowed + (wanted > damage and wanted - damage or 0)
+    entry.overflowed = entry.overflowed + excess
 end
 
 --- Returns the mod's sums for a game reason, over every label that maps onto it.
@@ -591,8 +541,6 @@ Truth.reset = function ()
 
     timer = 0
     reported = false
-    last_damage = nil
-    unshown = 0
     outliers = 0
 
     for key in pairs(samples_all) do
@@ -619,22 +567,20 @@ Truth.update = function (dt)
     mod:info("%s", _totals_line("running"))
 end
 
---- Logs the bar state per source for the restores the server applied before the mod saw them,
+--- Logs both overflow figures per source for the restores the server applied before the mod saw them,
 -- and their sum.
 local function _report_headroom()
-    local events, stacked, old_overflowed, new_overflowed, alt_overflowed = 0, 0, 0, 0, 0
+    local events, bar_overflowed, overflowed = 0, 0, 0
 
     for key, entry in pairs(headroom) do
-        mod:info("[OFM] headroom source=%s events=%d full=%d refilled=%d pending=%d stacked=%d overflowed old=%.1f new=%.1f alt=%.1f", key, entry.events, entry.full, entry.refilled, entry.pending, entry.stacked, entry.old_overflowed, entry.new_overflowed, entry.alt_overflowed)
+        mod:info("[OFM] headroom source=%s events=%d full=%d overflowed bar=%.1f counted=%.1f", key, entry.events, entry.full, entry.bar_overflowed, entry.overflowed)
 
         events = events + entry.events
-        stacked = stacked + entry.stacked
-        old_overflowed = old_overflowed + entry.old_overflowed
-        new_overflowed = new_overflowed + entry.new_overflowed
-        alt_overflowed = alt_overflowed + entry.alt_overflowed
+        bar_overflowed = bar_overflowed + entry.bar_overflowed
+        overflowed = overflowed + entry.overflowed
     end
 
-    mod:info("[OFM] headroom all events=%d stacked=%d overflowed old=%.1f new=%.1f alt=%.1f", events, stacked, old_overflowed, new_overflowed, alt_overflowed)
+    mod:info("[OFM] headroom all events=%d overflowed bar=%.1f counted=%.1f", events, bar_overflowed, overflowed)
 end
 
 --- Logs the sample buckets, each with its share of the samples.
@@ -667,7 +613,12 @@ Truth.report = function ()
         mod:info("[OFM] truth outliers=%d (above %.1fx maximum Toughness; first %d logged)", outliers, OUTLIER_FACTOR, MAX_OUTLIER_LOGS)
     end
 
+    -- A client has no figures of the game to compare with, so it lists what the mod counted.
     if not has_game then
+        for key, entry in pairs(mod_sources) do
+            mod:info("[OFM] client source=%s events=%d wanted=%.1f overflowed=%.1f", key, entry.events, entry.wanted, entry.overflowed)
+        end
+
         return
     end
 

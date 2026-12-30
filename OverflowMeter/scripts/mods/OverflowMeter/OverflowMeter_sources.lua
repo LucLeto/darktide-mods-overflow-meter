@@ -157,6 +157,7 @@ end
 -- Needs the stance buff and the restore special rule. The rate comes from the buff template.
 local precision_stance = {
     name = "precision_stance",
+    replenish_reason = "ability_stance",
     is_active = function (ctx)
         if not _find_precision_stance_buff(ctx.buffs_by_name) then
             return false
@@ -404,7 +405,6 @@ return {
 
     weapon_toughness_proc_templates = WEAPON_TOUGHNESS_PROC_TEMPLATES,
     continuous_fire_templates = CONTINUOUS_FIRE_TEMPLATES,
-    max_continuous_fire_steps = 5,
     melee_kill_base_fraction = melee_kill_base_fraction,
     weakspot_kill_fraction = weakspot_kill_fraction,
     dissector_kill_fraction = dissector_kill_fraction,

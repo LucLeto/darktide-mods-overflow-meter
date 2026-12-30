@@ -11,16 +11,13 @@
 -- Overcharge's on-use restore at full and is shown as a flash; `pending_overflow` holds the
 -- Toughness lost against the cap, at full or not, in Toughness points.
 --
--- Confident Strike restores only from the second chained hit on, so its activations are not
--- counted; the sweeps are followed through `OverflowMeter_chained_hits.lua` instead.
+-- What the weapon blessings restore comes from `OverflowMeter_blessings.lua`, and Confident Strike's
+-- chain from `OverflowMeter_chained_hits.lua`.
 --
--- The overflow needs the missing Toughness from before the restore. Kills, hits, procs and the
--- Voltaic Emitter are seen only after the server restored Toughness, and by then the bar can
--- already show it (when hosting it always does). For those the missing Toughness at the last
--- sample is used as well, less what the restores counted since then took up. The ability and
--- sweep events arrive before the game applies their restore, so they read the bar as it is. This
--- only concerns the statistics; whether a restore landed at full, which decides what Power
--- Overflow shares, is still read from the bar at the event.
+-- The overflow needs the missing Toughness from just before the game applied the restore, which
+-- `OverflowMeter_headroom.lua` works out. This only concerns the statistics; whether a restore landed at
+-- full, which decides what Power Overflow shares, is read from the bar at the event. Restores the game
+-- refuses (knocked down, standing in fire or gas) count for neither.
 --
 -- After a misprediction the client re-simulates the local unit's last frames and queues its
 -- ability and sweep events again; those are ignored, as they were counted the first time.
@@ -36,7 +33,8 @@ local mod = get_mod("OverflowMeter")
 local AttackSettings = require("scripts/settings/damage/attack_settings")
 local BuffSettings = require("scripts/settings/buff/buff_settings")
 local Sources = mod._sources
-local ChainedHits = mod._chained_hits
+local Headroom = mod._headroom
+local Blessings = mod._blessings
 local Blocked = mod._blocked_replenish
 
 local ScriptUnit = ScriptUnit
@@ -46,11 +44,11 @@ local math_min = math.min
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
 local proc_events = BuffSettings.proc_events or {}
-local PROC_EVENT_SWEEP_FINISH = proc_events.on_sweep_finish or "on_sweep_finish"
 local PROC_EVENT_COMBAT_ABILITY = proc_events.on_combat_ability or "on_combat_ability"
 local DEAD_STATE_NAME = "dead"
---- Replenish reason of the talent restores that follow; none of them passes a refusing keyword.
-local REASON_CRYPTIC_TALENT = "cryptic_talent"
+--- Replenish reason of Voltaic Overcharge, the one restore here that the "except abilities" keywords let
+-- through.
+local REASON_ABILITY_SHOUT = "ability_shout"
 --- Toughness fraction treated as full, matching the HUD element.
 local FULL_TOUGHNESS_EPSILON = 0.999
 local COMBAT_ABILITY_TYPE = "combat_ability"
@@ -72,16 +70,13 @@ local SOURCE_DATA_SENSOR = "cryptic_talent:cryptic_ally_coherency_defenses_tough
 local SOURCE_OVERLOAD = "cryptic_talent:cryptic_overload_keystone"
 
 --- Pulse state: the pending queues, the local Skitarius' unit, extensions and components,
--- whether the build has the talent behind each pulse, the missing Toughness at the last sample
--- and how much of it the restores since then took up, and the triggers followed per sample: the
+-- whether the build has the talent behind each pulse, and the triggers followed every frame: the
 -- health damage and overload stacks last seen and when Data Sensor Protocol last restored.
 local Pulses = {
     enabled = false,
     pending_fraction = 0,
     pending_burst_fraction = 0,
     pending_overflow = 0,
-    sample_damage = 0,
-    used_headroom = 0,
     unit = nil,
     buff_extension = nil,
     toughness_extension = nil,
@@ -154,9 +149,8 @@ local function _health_damage()
 end
 
 --- Enables the module for the local player's unit and caches its extensions, components and
--- talent flags. The HUD element calls it again every second while supported, so the chain, the
--- sample reference and the triggers only restart when the module was disabled or the unit
--- changed.
+-- talent flags. The HUD element calls it again every second while supported, so the blessings, the
+-- headroom and the triggers only restart when the module was disabled or the unit changed.
 -- param: unit local player unit
 -- tab: buff_extension its buff extension
 -- tab: toughness_extension its toughness extension
@@ -185,26 +179,26 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Pulses.has_overload_restore = talent_extension ~= nil and talent_extension.has_special_rule ~= nil and talent_extension:has_special_rule(Sources.overload_restore_special_rule) and true or false
 
     if not same_unit then
-        ChainedHits.reset()
+        Blessings.reset()
+        Headroom.start(toughness_extension)
 
-        Pulses.sample_damage = toughness_extension:toughness_damage()
-        Pulses.used_headroom = 0
         Pulses.last_health_damage = _health_damage()
         Pulses.last_overload_stacks = _overload_stacks()
         Pulses.last_data_sensor_t = NEVER
     end
+
+    Blessings.refresh(buff_extension, Sources, unit_data_extension)
 end
 
 --- Disables the module and clears every queue, cached reference, talent flag and trigger.
 Pulses.disable = function()
-    ChainedHits.reset()
+    Blessings.reset()
+    Headroom.stop()
 
     Pulses.enabled = false
     Pulses.pending_fraction = 0
     Pulses.pending_burst_fraction = 0
     Pulses.pending_overflow = 0
-    Pulses.sample_damage = 0
-    Pulses.used_headroom = 0
     Pulses.unit = nil
     Pulses.buff_extension = nil
     Pulses.toughness_extension = nil
@@ -236,16 +230,14 @@ local function _is_full()
     return toughness_extension ~= nil and toughness_extension:current_toughness_percent() >= FULL_TOUGHNESS_EPSILON
 end
 
---- Returns whether the game would refuse one of the talent restores below right now.
+--- Returns whether the game would refuse a replenish right now.
+-- ?string: reason replenish reason; nil for every restore the refusing keywords do not let through
 -- treturn: bool
-local function _is_blocked()
-    return Blocked.is_blocked(Pulses.character_state_component, Pulses.assisted_state_input_component, Pulses.buff_extension, REASON_CRYPTIC_TALENT)
+Pulses.is_refused = function(reason)
+    return Blocked.is_blocked(Pulses.character_state_component, Pulses.assisted_state_input_component, Pulses.buff_extension, reason)
 end
 
---- Adds the part of a restore that exceeds the missing Toughness to the overflow.
--- A restore seen before the game applies it uses the current missing Toughness. One seen after
--- the server applied it uses the larger of the current missing Toughness and the missing
--- Toughness at the last sample less what the restores since then took up.
+--- Adds a restore's overflow to the statistics.
 -- number: fraction restore as a fraction of maximum Toughness
 -- string: source TEMPORARY label of the source
 -- ?bool: before_applied true when the restore is seen before the game applies it
@@ -257,34 +249,24 @@ local function _accumulate_overflow(fraction, source, before_applied)
     end
 
     local wanted = fraction * toughness_extension:max_toughness()
-    local headroom = toughness_extension:toughness_damage()
+    local excess = Headroom.take(wanted, before_applied)
 
-    if not before_applied then
-        local remaining = Pulses.sample_damage - Pulses.used_headroom
-
-        if remaining > headroom then
-            headroom = remaining
-        end
-    end
-
-    local excess = wanted - headroom
-
-    if excess > 0 then
-        Pulses.pending_overflow = Pulses.pending_overflow + excess
-        Pulses.used_headroom = Pulses.used_headroom + headroom
-    else
-        Pulses.used_headroom = Pulses.used_headroom + wanted
-    end
+    Pulses.pending_overflow = Pulses.pending_overflow + excess
 
     -- TEMPORARY: per-source figures for the solo-play comparison.
     local debug_truth = mod._debug_truth
 
     if debug_truth then
-        debug_truth.record_mod(source, wanted, excess > 0 and excess or 0)
+        debug_truth.record_mod(source, wanted, excess)
+
+        if not before_applied then
+            debug_truth.record_headroom(source, wanted, toughness_extension:toughness_damage(), excess)
+        end
     end
 end
 
---- Records a restore: its overflow always, and the restore itself when it lands at full.
+--- Records a restore the game does not refuse: its overflow always, and the restore itself when it
+-- lands at full.
 -- ?number: fraction restore as a fraction of maximum Toughness; ignored unless positive
 -- ?bool: apply_replenish_stat_buffs scale by `toughness_replenish_modifier` and
 -- `toughness_replenish_multiplier`, as the game does for restores that use stat buffs
@@ -293,6 +275,10 @@ end
 -- ?bool: before_applied true when the restore is seen before the game applies it
 local function _add_pulse(fraction, apply_replenish_stat_buffs, as_burst, source, before_applied)
     if not fraction or fraction <= 0 then
+        return
+    end
+
+    if Pulses.is_refused((source == SOURCE_DISCHARGE_HIT or source == SOURCE_DISCHARGE_USE) and REASON_ABILITY_SHOUT or nil) then
         return
     end
 
@@ -320,6 +306,10 @@ end
 -- The melee replenish bonus (Slaughter Protocol) adds to the replenish modifier, and the
 -- replenish multiplier applies on top.
 local function _add_melee_kill_pulse()
+    if Pulses.is_refused(nil) then
+        return
+    end
+
     local fraction = Sources.melee_kill_base_fraction
     local buff_extension = Pulses.buff_extension
     local stat_buffs = buff_extension and buff_extension.stat_buffs and buff_extension:stat_buffs()
@@ -337,51 +327,64 @@ local function _add_melee_kill_pulse()
     end
 end
 
---- Records the restores whose triggers are followed per sample.
+--- Returns whether the last health damage left the Skitarius standing. The game skips Data Sensor
+-- Protocol for a hit that kills or knocks down, and the health shows that before the character state.
+-- treturn: bool
+local function _survived_damage()
+    local component = Pulses.character_state_component
+
+    if component and component.state_name == DEAD_STATE_NAME then
+        return false
+    end
+
+    local health_extension = Pulses.health_extension
+
+    return not health_extension.current_health or health_extension:current_health() > 0
+end
+
+--- Follows the two restores no event announces; the HUD element calls it every frame, after it read the
+-- bar, so they are seen while the bar's rise can still be told apart.
 -- Data Sensor Protocol restores 25 % when the Skitarius takes health damage and lives, at most
 -- once per its cooldown; the cooldown starts with the restore. Invigorating Overload restores
 -- 20 % when the overload keystone triggers. The trigger is the only thing that removes the stacks
 -- the keystone built, all at once, and leaves its base stack, so any drop with the base stack
 -- still there is one; kills later in the same sweep can already have added new stacks. The game
 -- refuses both restores while knocked down or under a refusing keyword.
-local function _poll_triggers()
+Pulses.update = function()
+    if not Pulses.enabled then
+        return
+    end
+
     if Pulses.has_data_sensor then
         local health_damage = _health_damage()
 
         if health_damage > Pulses.last_health_damage + HEALTH_DAMAGE_EPSILON then
             local now = _now()
-            local component = Pulses.character_state_component
-            local dead = component and component.state_name == DEAD_STATE_NAME
 
-            if not dead and now >= Pulses.last_data_sensor_t + Sources.data_sensor_cooldown then
+            if now >= Pulses.last_data_sensor_t + Sources.data_sensor_cooldown and _survived_damage() then
                 Pulses.last_data_sensor_t = now
 
-                if not _is_blocked() then
-                    _add_pulse(Sources.data_sensor_fraction, true, false, SOURCE_DATA_SENSOR)
-                end
+                _add_pulse(Sources.data_sensor_fraction, true, false, SOURCE_DATA_SENSOR)
             end
         end
 
         Pulses.last_health_damage = health_damage
     end
 
-    local stacks = _overload_stacks()
+    if Pulses.has_overload_restore then
+        local stacks = _overload_stacks()
 
-    if Pulses.has_overload_restore and stacks >= 1 and stacks < Pulses.last_overload_stacks and not _is_blocked() then
-        _add_pulse(Sources.overload_restore_fraction, true, false, SOURCE_OVERLOAD)
+        if stacks >= 1 and stacks < Pulses.last_overload_stacks then
+            _add_pulse(Sources.overload_restore_fraction, true, false, SOURCE_OVERLOAD)
+        end
+
+        Pulses.last_overload_stacks = stacks
     end
-
-    Pulses.last_overload_stacks = stacks
 end
 
---- Returns and clears the restores that landed at full Toughness, after recording the restores
--- whose triggers are followed per sample (the HUD element calls this first each sample).
+--- Returns and clears the restores that landed at full Toughness.
 -- treturn: number fraction of maximum Toughness
 Pulses.consume = function()
-    if Pulses.enabled then
-        _poll_triggers()
-    end
-
     local pending_fraction = Pulses.pending_fraction
 
     Pulses.pending_fraction = 0
@@ -400,16 +403,11 @@ Pulses.consume_burst_fraction = function()
 end
 
 --- Returns and clears the Toughness lost against the cap.
--- The HUD element calls it once per sample, last, so it also takes the missing Toughness of this
--- sample as the reference for the restores that follow.
 -- treturn: number Toughness points
 Pulses.consume_overflow = function()
     local pending_overflow = Pulses.pending_overflow
-    local toughness_extension = Pulses.toughness_extension
 
     Pulses.pending_overflow = 0
-    Pulses.sample_damage = toughness_extension and toughness_extension:toughness_damage() or 0
-    Pulses.used_headroom = 0
 
     return pending_overflow
 end
@@ -427,9 +425,6 @@ local function _is_resimulating()
 end
 
 --- Records a weapon blessing proc of the local player.
--- The fixed percentage comes from the blessing tier's override data, or else the template.
--- Continuous fire multiplies it by the fire step, at most 5. Blessing restores ignore Toughness
--- stat buffs. Confident Strike's activations are skipped: its restores come from the sweeps.
 -- tab: buff_extension buff extension whose proc became active
 -- ?int: index index of the buff instance
 Pulses.on_proc_active = function(buff_extension, index)
@@ -438,43 +433,21 @@ Pulses.on_proc_active = function(buff_extension, index)
     end
 
     local buff_instance = index and buff_extension._buffs_by_index[index]
+    local template_name = buff_instance and buff_instance.template_name and buff_instance:template_name()
 
-    if not buff_instance or not buff_instance.template_name then
+    if not template_name or not Sources.weapon_toughness_proc_templates[template_name] then
         return
     end
 
-    local template_name = buff_instance:template_name()
+    local fraction, uses_stat_buffs = Blessings.on_proc_active(buff_instance, template_name, Sources)
 
-    if not Sources.weapon_toughness_proc_templates[template_name] or ChainedHits.templates[template_name] then
-        return
-    end
-
-    local template_context = buff_instance.template_context and buff_instance:template_context()
-    local override_data = template_context and template_context.template_override_data
-    local template = buff_instance.template and buff_instance:template()
-    local fixed_percentage = override_data and override_data.toughness_fixed_percentage or template and template.toughness_fixed_percentage
-
-    if not fixed_percentage then
-        return
-    end
-
-    if Sources.continuous_fire_templates[template_name] then
-        local fire_step = buff_instance.visual_stack_count and buff_instance:visual_stack_count() or 1
-
-        if fire_step < 1 then
-            fire_step = 1
-        end
-
-        fixed_percentage = fixed_percentage * math_min(fire_step, Sources.max_continuous_fire_steps)
-    end
-
-    _add_pulse(fixed_percentage, false, false, SOURCE_BLESSING)
+    _add_pulse(fraction, uses_stat_buffs, false, SOURCE_BLESSING)
 end
 
 --- Records what a buff event queued for the local player restores.
--- A finished melee sweep may give Confident Strike's restore, and every combat ability use gives
--- Voltaic Restoration's. Both events come before the game applies the restore, and none counts
--- while the unit re-simulates.
+-- A finished melee sweep may give Confident Strike's restore, spent ammunition Inspiring Barrage's,
+-- and every combat ability use gives Voltaic Restoration's. The events come before the game applies the
+-- restore, and none counts while the unit re-simulates.
 -- tab: buff_extension buff extension the event was queued for
 -- string: event proc event name
 -- ?tab: params event parameters
@@ -483,20 +456,16 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    if event == PROC_EVENT_SWEEP_FINISH then
-        if _is_resimulating() then
-            return
-        end
+    if _is_resimulating() then
+        return
+    end
 
-        local fraction = ChainedHits.on_sweep_finish(buff_extension, params, Pulses.inventory_component)
-
-        if fraction then
-            _add_pulse(fraction, false, false, SOURCE_BLESSING, true)
-        end
-    elseif event == PROC_EVENT_COMBAT_ABILITY then
-        if Pulses.has_voltaic_restoration and not _is_resimulating() and not _is_blocked() then
+    if event == PROC_EVENT_COMBAT_ABILITY then
+        if Pulses.has_voltaic_restoration then
             _add_pulse(Sources.voltaic_restoration_fraction, true, false, SOURCE_VOLTAIC_RESTORATION, true)
         end
+    else
+        _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, false, SOURCE_BLESSING, true)
     end
 end
 
@@ -526,6 +495,8 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
     if attack_type == ATTACK_TYPE_MELEE then
         _add_melee_kill_pulse()
     end
+
+    _add_pulse(Blessings.on_kill(attacked_unit, attacking_unit, damage_profile, hit_world_position, attack_type, is_critical_strike), false, false, SOURCE_BLESSING)
 
     if hit_weakspot and Pulses.has_weakspot_talent then
         _add_pulse(Sources.weakspot_kill_fraction, true, false, SOURCE_WEAKSPOT_KILL)

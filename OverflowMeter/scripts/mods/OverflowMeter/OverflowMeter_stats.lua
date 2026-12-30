@@ -5,7 +5,7 @@
 -- Toughness points; `version` changes with every update so consumers can skip unchanged data.
 --
 -- Generated, replenished and overflowed apply to every tracked build. Shared and the efficiency
--- only apply with a sharing talent (Power Overflow or Born Leader); `has_share_metrics` tells
+-- only apply with a sharing talent (Power Overflow, Born Leader or Shared Boon); `has_share_metrics` tells
 -- consumers whether they do, so they can show them as unavailable rather than as 0.
 --
 -- Explicit module loaded first by `OverflowMeter.lua` and stored as `mod._stats`. The totals

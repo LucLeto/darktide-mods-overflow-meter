@@ -1,9 +1,9 @@
 --- When the game refuses a Toughness replenish, mirrored on the client.
--- The server's Toughness extension restores nothing while the player is knocked down (unless being
+-- The server's Toughness extension restores nothing while the player is dead, knocked down (unless being
 -- force-assisted) or carries a keyword that prevents replenishing, such as standing in fire or gas.
 -- Two of those keywords still let ability restores through. Pulses inferred from client-side
 -- events do not pass through that check, so the pulse modules ask this module before counting one.
--- The reason lists mirror `PlayerUnitToughnessExtension._toughness_regen_disabled` (1.13); restores
+-- The reason lists mirror `PlayerUnitToughnessExtension._toughness_regen_disabled` (1.14); restores
 -- the game gives without a reason, such as kills and blessings, are blocked by all three keywords.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._blocked_replenish`.
@@ -14,6 +14,7 @@ local BuffSettings = require("scripts/settings/buff/buff_settings")
 
 local buff_keywords = BuffSettings.keywords or {}
 
+local DEAD_STATE_NAME = "dead"
 local KNOCKED_DOWN_STATE_NAME = "knocked_down"
 local KEYWORD_PREVENT = buff_keywords.prevent_toughness_replenish or "prevent_toughness_replenish"
 local KEYWORD_PREVENT_EXCEPT_ABILITIES = buff_keywords.prevent_toughness_replenish_except_abilities or "prevent_toughness_replenish_except_abilities"
@@ -27,6 +28,8 @@ local ABILITY_REASONS = {
     adamant_charge = true,
     bull_rush_toughness_talent = true,
     cryptic_precision_stance = true,
+    dauntless_banner = true,
+    dauntless_whip = true,
     lunging = true,
     ogryn_ranged_stance_reload = true,
     ogryn_ranged_stance_shoot = true,
@@ -47,6 +50,8 @@ local COMBAT_ABILITY_REASONS = {
     adamant_charge = true,
     bull_rush_toughness_talent = true,
     cryptic_precision_stance = true,
+    dauntless_banner = true,
+    dauntless_whip = true,
     lunging = true,
     ogryn_ranged_stance_reload = true,
     ogryn_taunt_restore_toughness = true,
@@ -67,7 +72,9 @@ local Blocked = {}
 -- ?string: reason replenish reason; nil for restores the game gives without one
 -- treturn: bool
 Blocked.is_blocked = function (character_state_component, assisted_state_input_component, buff_extension, reason)
-    if character_state_component and character_state_component.state_name == KNOCKED_DOWN_STATE_NAME and not (assisted_state_input_component and assisted_state_input_component.force_assist) then
+    local state_name = character_state_component and character_state_component.state_name
+
+    if state_name == DEAD_STATE_NAME or state_name == KNOCKED_DOWN_STATE_NAME and not (assisted_state_input_component and assisted_state_input_component.force_assist) then
         return true
     end
 

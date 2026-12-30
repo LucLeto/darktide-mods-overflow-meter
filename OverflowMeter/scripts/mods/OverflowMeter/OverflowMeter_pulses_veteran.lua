@@ -8,6 +8,11 @@
 -- and Confirmed Kill's regeneration), because their server-side buffs are not reliably visible to
 -- the client.
 --
+-- The clamped excess needs the missing Toughness from just before the game applied the restore, which
+-- `OverflowMeter_headroom.lua` works out. What the weapon blessings restore comes from
+-- `OverflowMeter_blessings.lua`. Restores the game refuses (knocked down, standing in fire or gas) are
+-- not counted.
+--
 -- The HUD element drains three queues every sample: `pending_excess`, the clamped excess of
 -- discrete restores; `pending_burst_share`, the share each ally gets from a shout; and
 -- `pending_burst_overflow`, the shout's clamped excess. All are in Toughness points.
@@ -22,18 +27,17 @@
 -- author: LucLeto
 local mod = get_mod("OverflowMeter")
 local AttackSettings = require("scripts/settings/damage/attack_settings")
-local BuffSettings = require("scripts/settings/buff/buff_settings")
 local Sources = mod._sources_veteran
-local ChainedHits = mod._chained_hits
+local Headroom = mod._headroom
+local Blessings = mod._blessings
+local Blocked = mod._blocked_replenish
 
 local ScriptUnit = ScriptUnit
 local Managers = Managers
-local math_min = math.min
 
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
 local ATTACK_TYPE_RANGED = AttackSettings.attack_types.ranged
-local PROC_EVENT_SWEEP_FINISH = BuffSettings.proc_events and BuffSettings.proc_events.on_sweep_finish or "on_sweep_finish"
 
 --- TEMPORARY: labels of the counted sources for the solo-play comparison, matching the game's
 -- reason, or the reason and the buff template that restored where several talents share one.
@@ -45,12 +49,14 @@ local SOURCE_TARGET_DOWN = "veteran_tag"
 local SOURCE_ON_YOUR_TOES = "veteran_weapon_switch"
 local SOURCE_SHOUT = "ability_stance"
 local SOURCE_BLESSING = "blessing"
+--- Replenish reason of Executioner's Stance, which the "except abilities" keywords let through.
+local REASON_RANGED_STANCE = "veteran_ranged_stance"
 
 --- Pulse state.
--- Besides the queues and the local Veteran's unit, extensions and talent flags, it holds the
--- modelled timers: when the stance ends, the last melee hit taken (Catch a Breath), when
--- Confirmed Kill's regeneration ends, the last On Your Toes restore per side, and the enemy last
--- tagged for Focus Target with the end of its 25 s window.
+-- Besides the queues and the local Veteran's unit, extensions, components and talent flags, it holds
+-- the modelled timers: when the stance ends, the last melee hit taken (Catch a Breath), the last On
+-- Your Toes restore per side, and the enemy last tagged for Focus Target with the end of its 25 s
+-- window and the stacks the tag used up.
 local Pulses = {
     enabled = false,
     pending_excess = 0,
@@ -61,6 +67,8 @@ local Pulses = {
     toughness_extension = nil,
     unit_data_extension = nil,
     disabled_component = nil,
+    character_state_component = nil,
+    assisted_state_input_component = nil,
     inventory_component = nil,
     has_out_for_blood = false,
     has_confirmed_kill = false,
@@ -69,16 +77,22 @@ local Pulses = {
     has_executioners_stance = false,
     has_increased_stance_duration = false,
     has_stance_refresh = false,
+    has_ranged_roamer_outlines = false,
     has_on_your_toes = false,
     has_target_down = false,
     stance_active_until = 0,
     catch_a_breath_last_hit_t = 0,
-    confirmed_kill_regen_until = 0,
     last_ranged_wield_t = 0,
     last_melee_wield_t = 0,
     focus_target_unit = nil,
     focus_target_until = 0,
+    focus_target_stacks = 0
 }
+
+--- When each running Confirmed Kill regeneration ends, oldest first: every Elite or Specialist kill
+-- starts one of its own. A queue, so nothing is allocated per kill once it has grown.
+local confirmed_kill_ends = {}
+local confirmed_kill_first, confirmed_kill_last = 1, 0
 
 -- ----------------------------------------------------------------------------
 -- Context and queues
@@ -130,6 +144,8 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
 
     Pulses.unit_data_extension = unit_data_extension
     Pulses.disabled_component = can_read and unit_data_extension:read_component("disabled_character_state")
+    Pulses.character_state_component = can_read and unit_data_extension:read_component("character_state")
+    Pulses.assisted_state_input_component = can_read and unit_data_extension:read_component("assisted_state_input")
     Pulses.inventory_component = can_read and unit_data_extension:read_component("inventory")
     Pulses.has_out_for_blood = _has_talent_buff(talent_extension, Sources.out_for_blood_talent_buff_name)
     Pulses.has_confirmed_kill = _has_talent_buff(talent_extension, Sources.confirmed_kill_talent_buff_name)
@@ -138,25 +154,34 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Pulses.has_executioners_stance = _has_talent_buff(talent_extension, Sources.stance_augment_buff_name)
     Pulses.has_increased_stance_duration = _has_special_rule(talent_extension, Sources.stance_increased_duration_rule)
     Pulses.has_stance_refresh = _has_special_rule(talent_extension, Sources.stance_refresh_rule)
+    Pulses.has_ranged_roamer_outlines = _has_special_rule(talent_extension, Sources.ranged_roamer_outlines_rule)
     Pulses.has_on_your_toes = _has_special_rule(talent_extension, Sources.on_your_toes_talent_rule)
     Pulses.has_target_down = _has_special_rule(talent_extension, Sources.target_down_talent_rule)
 
     if not same_unit then
-        ChainedHits.reset()
+        Blessings.reset()
+        Headroom.start(toughness_extension)
+
+        confirmed_kill_first, confirmed_kill_last = 1, 0
 
         Pulses.stance_active_until = 0
         Pulses.catch_a_breath_last_hit_t = 0
-        Pulses.confirmed_kill_regen_until = 0
         Pulses.last_ranged_wield_t = 0
         Pulses.last_melee_wield_t = 0
         Pulses.focus_target_unit = nil
         Pulses.focus_target_until = 0
+        Pulses.focus_target_stacks = 0
     end
+
+    Blessings.refresh(buff_extension, Sources, unit_data_extension)
 end
 
 --- Disables the module and clears every queue, cached reference, talent flag and timer.
 Pulses.disable = function()
-    ChainedHits.reset()
+    Blessings.reset()
+    Headroom.stop()
+
+    confirmed_kill_first, confirmed_kill_last = 1, 0
 
     Pulses.enabled = false
     Pulses.pending_excess = 0
@@ -167,6 +192,8 @@ Pulses.disable = function()
     Pulses.toughness_extension = nil
     Pulses.unit_data_extension = nil
     Pulses.disabled_component = nil
+    Pulses.character_state_component = nil
+    Pulses.assisted_state_input_component = nil
     Pulses.inventory_component = nil
     Pulses.has_out_for_blood = false
     Pulses.has_confirmed_kill = false
@@ -175,23 +202,38 @@ Pulses.disable = function()
     Pulses.has_executioners_stance = false
     Pulses.has_increased_stance_duration = false
     Pulses.has_stance_refresh = false
+    Pulses.has_ranged_roamer_outlines = false
     Pulses.has_on_your_toes = false
     Pulses.has_target_down = false
     Pulses.stance_active_until = 0
     Pulses.catch_a_breath_last_hit_t = 0
-    Pulses.confirmed_kill_regen_until = 0
     Pulses.last_ranged_wield_t = 0
     Pulses.last_melee_wield_t = 0
     Pulses.focus_target_unit = nil
     Pulses.focus_target_until = 0
+    Pulses.focus_target_stacks = 0
+end
+
+--- Returns whether the Veteran is disabled (for example netted or pounced).
+-- treturn: bool
+local function _is_disabled()
+    local component = Pulses.disabled_component
+
+    return component and component.is_disabled or false
 end
 
 --- Returns and clears the clamped excess of discrete restores.
+-- The HUD element calls it once per sample, so it also ends the ranged stance when the Veteran was
+-- disabled, as the game does; it does not resume afterwards.
 -- treturn: number Toughness points
 Pulses.consume = function()
     local pending_excess = Pulses.pending_excess
 
     Pulses.pending_excess = 0
+
+    if _is_disabled() then
+        Pulses.stance_active_until = 0
+    end
 
     return pending_excess
 end
@@ -220,32 +262,35 @@ end
 -- Pulse recording
 -- ----------------------------------------------------------------------------
 
---- Adds the part of a wanted restore that exceeds the missing Toughness to the excess queue.
+--- Returns whether the game would refuse a replenish for the Veteran right now.
+-- ?string: reason replenish reason; nil or a label of the mod's own for a restore without one
+-- treturn: bool
+local function _is_blocked(reason)
+    return Blocked.is_blocked(Pulses.character_state_component, Pulses.assisted_state_input_component, Pulses.buff_extension, reason)
+end
+
+--- Adds a wanted restore's overflow to the excess queue, unless the game would refuse the restore.
 -- ?number: wanted wanted restore in Toughness points; ignored unless positive
 -- string: source TEMPORARY label of the source
-local function _accumulate_wanted(wanted, source)
-    if not wanted or wanted <= 0 then
+-- ?bool: before_applied true when the restore is seen before the game applies it
+local function _accumulate_wanted(wanted, source, before_applied)
+    if not wanted or wanted <= 0 or not Pulses.toughness_extension or _is_blocked(source) then
         return
     end
 
-    local toughness_extension = Pulses.toughness_extension
+    local excess = Headroom.take(wanted, before_applied)
 
-    if not toughness_extension then
-        return
-    end
-
-    local headroom = toughness_extension:toughness_damage()
-    local excess = wanted - headroom
-
-    if excess > 0 then
-        Pulses.pending_excess = Pulses.pending_excess + excess
-    end
+    Pulses.pending_excess = Pulses.pending_excess + excess
 
     -- TEMPORARY: per-source figures for the solo-play comparison.
     local debug_truth = mod._debug_truth
 
     if debug_truth then
-        debug_truth.record_mod(source, wanted, excess > 0 and excess or 0)
+        debug_truth.record_mod(source, wanted, excess)
+
+        if not before_applied then
+            debug_truth.record_headroom(source, wanted, Pulses.toughness_extension:toughness_damage(), excess)
+        end
     end
 end
 
@@ -254,7 +299,8 @@ end
 -- ?bool: apply_replenish_stat_buffs scale by `toughness_replenish_modifier` and
 -- `toughness_replenish_multiplier`, as the game does for restores that use stat buffs
 -- string: source TEMPORARY label of the source
-local function _add_pulse(fraction, apply_replenish_stat_buffs, source)
+-- ?bool: before_applied true when the restore is seen before the game applies it
+local function _add_pulse(fraction, apply_replenish_stat_buffs, source, before_applied)
     if not fraction or fraction <= 0 then
         return
     end
@@ -276,7 +322,7 @@ local function _add_pulse(fraction, apply_replenish_stat_buffs, source)
         end
     end
 
-    _accumulate_wanted(wanted, source)
+    _accumulate_wanted(wanted, source, before_applied)
 end
 
 --- Records the base melee-kill restore, scaled the way the game's toughness template does.
@@ -308,26 +354,24 @@ end
 local function _add_burst()
     local toughness_extension = Pulses.toughness_extension
 
-    if not toughness_extension then
+    if not toughness_extension or _is_blocked(SOURCE_SHOUT) then
         return
     end
 
     local max_toughness = toughness_extension:max_toughness()
 
     if max_toughness > 0 then
+        local excess = Headroom.take(max_toughness)
+
         Pulses.pending_burst_share = Pulses.pending_burst_share + Sources.share_fraction * max_toughness
-
-        local excess = max_toughness - toughness_extension:toughness_damage()
-
-        if excess > 0 then
-            Pulses.pending_burst_overflow = Pulses.pending_burst_overflow + excess
-        end
+        Pulses.pending_burst_overflow = Pulses.pending_burst_overflow + excess
 
         -- TEMPORARY: the shout for the solo-play comparison.
         local debug_truth = mod._debug_truth
 
         if debug_truth then
-            debug_truth.record_mod(SOURCE_SHOUT, max_toughness, excess > 0 and excess or 0)
+            debug_truth.record_mod(SOURCE_SHOUT, max_toughness, excess)
+            debug_truth.record_headroom(SOURCE_SHOUT, max_toughness, toughness_extension:toughness_damage(), excess)
         end
     end
 end
@@ -346,15 +390,6 @@ local function _now()
     end
 
     return 0
-end
-
---- Returns whether the Veteran is disabled (for example netted or pounced), which pauses the
--- modelled regeneration as it does in game.
--- treturn: bool
-local function _is_disabled()
-    local component = Pulses.disabled_component
-
-    return component and component.is_disabled or false
 end
 
 --- Returns the stance duration in seconds, longer with the special rule that extends it.
@@ -377,24 +412,33 @@ Pulses.continuous_parts = {
 
 --- Returns the summed rate of the continuous sources currently modelled as running.
 -- Executioner's Stance runs until its window ends, Catch a Breath once no melee hit was taken for
--- its cooldown, and Confirmed Kill's regeneration until its window ends. The HUD element uses it
--- only at full Toughness, where the bar cannot show these sources.
+-- its cooldown, and Confirmed Kill's regeneration once for every kill whose window is still open. None
+-- counts while the game would refuse it. The HUD element uses it only at full Toughness, where the bar
+-- cannot show these sources.
 -- treturn: number fraction of maximum Toughness per second, before stat buffs
 Pulses.active_continuous_fraction = function()
     CONTINUOUS_PART_STANCE.rate = 0
     CONTINUOUS_PART_CATCH_A_BREATH.rate = 0
     CONTINUOUS_PART_CONFIRMED_KILL.rate = 0
 
-    if not Pulses.enabled or _is_disabled() then
+    if not Pulses.enabled then
         return 0
     end
 
     local now = _now()
     local total = 0
 
-    if Pulses.has_executioners_stance and now < Pulses.stance_active_until then
+    if Pulses.has_executioners_stance and now < Pulses.stance_active_until and not _is_blocked(REASON_RANGED_STANCE) then
         total = total + Sources.stance_regen_rate
         CONTINUOUS_PART_STANCE.rate = Sources.stance_regen_rate
+    end
+
+    while confirmed_kill_first <= confirmed_kill_last and now >= confirmed_kill_ends[confirmed_kill_first] do
+        confirmed_kill_first = confirmed_kill_first + 1
+    end
+
+    if _is_blocked(nil) then
+        return total
     end
 
     if Pulses.has_catch_a_breath and now > Pulses.catch_a_breath_last_hit_t + Sources.catch_a_breath_cooldown then
@@ -402,9 +446,13 @@ Pulses.active_continuous_fraction = function()
         CONTINUOUS_PART_CATCH_A_BREATH.rate = Sources.catch_a_breath_rate
     end
 
-    if Pulses.has_confirmed_kill and now < Pulses.confirmed_kill_regen_until then
-        total = total + Sources.confirmed_kill_regen_rate
-        CONTINUOUS_PART_CONFIRMED_KILL.rate = Sources.confirmed_kill_regen_rate
+    local running = confirmed_kill_last - confirmed_kill_first + 1
+
+    if running > 0 then
+        local rate = running * Sources.confirmed_kill_regen_rate
+
+        total = total + rate
+        CONTINUOUS_PART_CONFIRMED_KILL.rate = rate
     end
 
     return total
@@ -447,38 +495,11 @@ local function _focus_target_stacks()
     return stacks
 end
 
---- Returns whether an enemy is the local player's Focus Target.
--- True for the enemy the player last tagged within its 25 s window, even after a teammate
--- replaced the tag (the server keeps following it), and otherwise for any enemy whose current tag
--- the local player owns.
--- param: attacked_unit enemy unit
--- treturn: bool
-local function _tagged_by_local_player(attacked_unit)
-    if attacked_unit == Pulses.focus_target_unit and _now() < Pulses.focus_target_until then
-        return true
-    end
-
-    local state_managers = Managers.state
-    local extension_manager = state_managers and state_managers.extension
-    local smart_tag_system = extension_manager and extension_manager.system and extension_manager:system("smart_tag_system")
-
-    if not smart_tag_system or not smart_tag_system.unit_tag then
-        return false
-    end
-
-    local tag = smart_tag_system:unit_tag(attacked_unit)
-
-    return tag ~= nil and tag.tagger_unit ~= nil and tag:tagger_unit() == Pulses.unit
-end
-
 -- ----------------------------------------------------------------------------
 -- Events
 -- ----------------------------------------------------------------------------
 
 --- Records a weapon blessing proc of the local player.
--- The fixed percentage comes from the blessing tier's override data, or else the template.
--- Continuous fire multiplies it by the fire step, at most 5. Blessing restores ignore Toughness
--- stat buffs. Confident Strike's activations are skipped: its restores come from the sweeps.
 -- tab: buff_extension buff extension whose proc became active
 -- ?int: index index of the buff instance
 Pulses.on_proc_active = function(buff_extension, index)
@@ -487,47 +508,26 @@ Pulses.on_proc_active = function(buff_extension, index)
     end
 
     local buff_instance = index and buff_extension._buffs_by_index[index]
+    local template_name = buff_instance and buff_instance.template_name and buff_instance:template_name()
 
-    if not buff_instance or not buff_instance.template_name then
+    if not template_name or not Sources.weapon_toughness_proc_templates[template_name] then
         return
     end
 
-    local template_name = buff_instance:template_name()
+    local fraction, uses_stat_buffs = Blessings.on_proc_active(buff_instance, template_name, Sources)
 
-    if not Sources.weapon_toughness_proc_templates[template_name] or ChainedHits.templates[template_name] then
-        return
-    end
-
-    local template_context = buff_instance.template_context and buff_instance:template_context()
-    local override_data = template_context and template_context.template_override_data
-    local template = buff_instance.template and buff_instance:template()
-    local fixed_percentage = override_data and override_data.toughness_fixed_percentage or template and template.toughness_fixed_percentage
-
-    if not fixed_percentage then
-        return
-    end
-
-    if Sources.continuous_fire_templates[template_name] then
-        local fire_step = buff_instance.visual_stack_count and buff_instance:visual_stack_count() or 1
-
-        if fire_step < 1 then
-            fire_step = 1
-        end
-
-        fixed_percentage = fixed_percentage * math_min(fire_step, Sources.max_continuous_fire_steps)
-    end
-
-    _add_pulse(fixed_percentage, false, SOURCE_BLESSING)
+    _add_pulse(fraction, uses_stat_buffs, SOURCE_BLESSING)
 end
 
---- Records Confident Strike's restore when a finished melee sweep gives one.
--- The sweep event comes before the game applies the restore, so the bar is current for it.
--- Sweeps while the unit re-simulates after a misprediction were counted the first time.
+--- Records what a buff event queued for the local player restores.
+-- A finished melee sweep may give Confident Strike's restore and spent ammunition Inspiring Barrage's.
+-- Both events come before the game applies the restore; while the unit re-simulates after a
+-- misprediction they were counted the first time.
 -- tab: buff_extension buff extension the event was queued for
 -- string: event proc event name
 -- ?tab: params event parameters
 Pulses.on_proc_event = function(buff_extension, event, params)
-    if not Pulses.enabled or buff_extension ~= Pulses.buff_extension or event ~= PROC_EVENT_SWEEP_FINISH then
+    if not Pulses.enabled or buff_extension ~= Pulses.buff_extension then
         return
     end
 
@@ -537,20 +537,44 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    local fraction = ChainedHits.on_sweep_finish(buff_extension, params, Pulses.inventory_component)
+    _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
+end
 
-    if fraction then
-        _add_pulse(fraction, false, SOURCE_BLESSING)
+--- Records Target Down! when the Focus Target died, whoever killed it.
+-- param: attacked_unit enemy that died
+local function _add_target_down_pulse(attacked_unit)
+    if not Pulses.has_target_down or not attacked_unit or attacked_unit ~= Pulses.focus_target_unit then
+        return
     end
+
+    Pulses.focus_target_unit = nil
+
+    if _now() < Pulses.focus_target_until then
+        _add_pulse(Sources.target_down_fraction_per_stack * Pulses.focus_target_stacks, false, SOURCE_TARGET_DOWN)
+    end
+end
+
+--- Returns whether the ranged stance highlights an enemy, so that killing it refreshes the stance.
+-- Ogryns, Monstrosities and captains need the talent that also lengthens the stance; of the others,
+-- Elites and Specialists always count and ordinary ranged enemies with their own talent.
+-- tab: breed enemy breed
+-- tab: tags its tags
+-- treturn: bool
+local function _is_highlighted(breed, tags)
+    if tags.ogryn or tags.monster or tags.captain or tags.cultist_captain then
+        return Pulses.has_increased_stance_duration
+    end
+
+    return tags.elite or tags.special or breed.volley_fire_target and Pulses.has_ranged_roamer_outlines or false
 end
 
 --- Records what one attack report means for the Veteran's restores and timers.
 -- A melee attack on the Veteran restarts Catch a Breath's cooldown. On the Veteran's own kills it
 -- records the base melee restore, Out for Blood (any kill), Exhilarating Takedown (ranged
--- weakspot kills), Confirmed Kill (Elite and Specialist kills, which also open its regeneration
--- window), the stance refresh on highlighted kills, and Target Down! for the Focus Target, 5 %
--- per Focus Target stack without stat buffs. The arguments are those of
--- `AttackReportManager.add_attack_result`.
+-- weakspot kills), Confirmed Kill (Elite and Specialist kills, which also start a regeneration each),
+-- and the stance refresh on highlighted kills. Target Down! restores whoever kills the Focus Target, 5 %
+-- per Focus Target stack the tag used up, without stat buffs. The arguments are those of
+-- `AttackReportManager.add_attack_result`; every machine gets the reports of every player.
 -- ?tab: damage_profile damage profile of the attack
 -- param: attacked_unit unit that was hit
 -- param: attacking_unit unit that attacked
@@ -568,13 +592,24 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
         Pulses.catch_a_breath_last_hit_t = _now()
     end
 
-    if attacking_unit ~= unit or attack_result ~= ATTACK_RESULT_DIED then
+    if attack_result ~= ATTACK_RESULT_DIED then
+        return
+    end
+
+    if attacking_unit ~= unit then
+        -- Reports of teammates' kills keep coming after the Veteran's body was removed.
+        if ALIVE[unit] then
+            _add_target_down_pulse(attacked_unit)
+        end
+
         return
     end
 
     if attack_type == ATTACK_TYPE_MELEE then
         _add_melee_kill_pulse()
     end
+
+    _add_pulse(Blessings.on_kill(attacked_unit, attacking_unit, damage_profile, hit_world_position, attack_type, is_critical_strike), false, SOURCE_BLESSING)
 
     if Pulses.has_out_for_blood then
         _add_pulse(Sources.out_for_blood_fraction, true, SOURCE_OUT_FOR_BLOOD)
@@ -585,22 +620,31 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
     end
 
     local is_elite_or_special = false
+    local refreshes_stance = false
 
     if attacked_unit then
         local unit_data_extension = ScriptUnit.has_extension(attacked_unit, "unit_data_system")
         local breed = unit_data_extension and unit_data_extension.breed and unit_data_extension:breed()
         local tags = breed and breed.tags
 
-        is_elite_or_special = tags and (tags.elite or tags.special) and true or false
+        if tags then
+            is_elite_or_special = tags.elite or tags.special
+            refreshes_stance = Pulses.has_executioners_stance and Pulses.has_stance_refresh and _is_highlighted(breed, tags)
+        end
     end
 
     if Pulses.has_confirmed_kill and is_elite_or_special then
         _add_pulse(Sources.confirmed_kill_instant_fraction, true, SOURCE_CONFIRMED_KILL)
 
-        Pulses.confirmed_kill_regen_until = _now() + Sources.confirmed_kill_regen_duration
+        if confirmed_kill_first > confirmed_kill_last then
+            confirmed_kill_first, confirmed_kill_last = 1, 0
+        end
+
+        confirmed_kill_last = confirmed_kill_last + 1
+        confirmed_kill_ends[confirmed_kill_last] = _now() + Sources.confirmed_kill_regen_duration
     end
 
-    if Pulses.has_executioners_stance and Pulses.has_stance_refresh and is_elite_or_special then
+    if refreshes_stance then
         local now = _now()
 
         if now < Pulses.stance_active_until then
@@ -608,17 +652,7 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
         end
     end
 
-    if Pulses.has_target_down and attacked_unit and _tagged_by_local_player(attacked_unit) then
-        if attacked_unit == Pulses.focus_target_unit then
-            Pulses.focus_target_unit = nil
-        end
-
-        local stacks = _focus_target_stacks()
-
-        if stacks > 0 then
-            _add_pulse(Sources.target_down_fraction_per_stack * stacks, false, SOURCE_TARGET_DOWN)
-        end
-    end
+    _add_target_down_pulse(attacked_unit)
 end
 
 -- ----------------------------------------------------------------------------
@@ -627,10 +661,19 @@ end
 
 -- A smart tag was created on this machine (for clients, when the server's tag arrives). The
 -- server's Focus Target follows the owner's own `enemy_over_here_veteran` tags for 25 s and
--- ignores later replacements by teammates, so the enemy is remembered the same way.
+-- ignores later replacements by teammates, so the enemy is remembered the same way. A tag uses up the
+-- stacks held at that moment, which is what Target Down! later pays for; the game only takes them off
+-- the counter in its next buff update, so they can still be read here. Tagging the same enemy again only
+-- counts when more stacks were held than the last tag used.
 mod:hook_safe(CLASS.SmartTagSystem, "_create_tag_locally", function(self, tag_id, template_name, tagger_unit, target_unit)
     if not Pulses.enabled or not Pulses.has_target_down or tagger_unit ~= Pulses.unit or not target_unit or template_name ~= Sources.target_down_tag_name then
         return
+    end
+
+    local stacks = _focus_target_stacks()
+
+    if target_unit ~= Pulses.focus_target_unit or stacks > Pulses.focus_target_stacks then
+        Pulses.focus_target_stacks = stacks
     end
 
     Pulses.focus_target_unit = target_unit
