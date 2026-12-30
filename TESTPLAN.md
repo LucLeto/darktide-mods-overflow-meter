@@ -1,0 +1,127 @@
+# Test plan: generic Toughness tracking (#15) and the Veteran timers (#21)
+
+Chronological test plan for the `integration-15-21` build. Status as of 2026-12-30.
+
+**New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran, 23 of 23 trials passed.
+
+**Fixed on 2026-12-29, offline only.** The runner can confirm the first two; the others are part of the steps named.
+- several talents on one kill with a partly full bar (all classes): overflow was too low
+- Veteran: overflow too high with a partly full bar
+- Veteran, step 2: Target Down! stacks and teammates' kills, Confirmed Kill's regenerations running at once, the stance after being disabled and which kills refresh it
+- step 5: Inspiring Barrage's false restore whenever firing stopped, several kills with one shot, the Meltagun blessings (new in game version 1.14)
+- step 6: Gloryhunter, Reassuringly Accurate and Syphon, which online missions never counted
+- steps 1 to 4: refused restores, now checked for every source of every class
+
+## How to run a step
+
+- Each solo run ends with the `[OFM] truth reason=… | mod …` lines and the `Overflow Meter check (solo)` chat line in the console log (`%AppData%\Fatshark\Darktide\console_logs`).
+- Use the Psykanium to check what is counted at full Toughness (you stay full there). Use a real solo mission where you take damage to check the Toughness the mod counts as overflowing below full.
+- Leave the Psykanium through its normal exit: the end-of-mission comparison is only written when gameplay ends, and a crash loses it.
+- Send the log after each step, or after a few.
+
+## 0. Preparation
+
+**Status: done.** The Veteran labels are committed and merged, and the deploy is verified.
+
+1. Commit the Veteran labels on #15 and merge them into `integration-15-21`.
+2. Deploy `integration-15-21`.
+3. Confirm the deploy took: the first solo chat line must show a non-zero **mod: Generated**.
+
+## 1. Skitarius: find what's missing
+
+**Status: two Psykanium runs done (2026-11-18).**
+- The second run was 7.9 % low. Every discrete source now matches the game's count and amount, including Voltaic Restoration, Data Sensor Protocol and Invigorating Overload, which are now modelled.
+- The main gap, Auto-Repair Doctrines' time at full, came from the meter not sampling while a menu, Tab or a wheel hid it. Fixed in `b871861`, together with Replenished now counted every frame.
+- Confirmed on game version 1.14.3 (runs of 2026-12-23 and 2026-12-25): Auto-Repair's time at full matches (595.2 s against 595.0 s, 491.9 s against 492.0 s).
+- **Next:** the runner's `single` and `multi` plans, then the Replenished figure with a moving bar (it was 0.8 % and 4.8 % low in those runs).
+
+The original step:
+- Psykanium: your usual build, with as many Toughness talents as you can fit:
+  - Auto-Repair Doctrines, Superior Defence Engrams, Restoration Protocol
+  - one or two of the temporary regen talents (Omnissian Recharge Litany, Power Redistribution Uplink, Binary Ballistics Protocol, Entropic Transfer, Kinetic Energy Distributors, Surge-Extension)
+  - Servo-Core Recharge Engine
+- The line to look for is whichever `cryptic_talent:<talent>` shows `mod -` or a large gap.
+- If it fits your build, also run Voltaic Restoration or Invigorating Overload once.
+
+## 2. Veteran: the #21 fix and the Catch a Breath shortfall
+
+**Status: the runner's `single` and `multi` plans passed (2026-12-30, 23 of 23 trials).**
+- Matched in count and amount: the melee kill itself, Out for Blood, Confirmed Kill with several of its regenerations running at once, and Catch a Breath.
+- Not covered: Exhilarating Takedown (needs a ranged weakspot kill), Target Down!, Executioner's Stance, Voice of Command and On Your Toes.
+- Overflow was exact at full and well below full. With a partly full bar it was up to 1.3 low per kill.
+- Known and one-sided: when regeneration fills the bar, the meter counts up to one quarter-second sample too much. In these short trials that made Overflowed 2.5 % high.
+- **Next:** the `hand` plan, then the builds below for what the runner cannot trigger.
+
+- Psykanium, build A: Executioner's Stance, Catch a Breath, Confirmed Kill, Out for Blood, Exhilarating Takedown.
+- Psykanium, build B: Voice of Command, On Your Toes, Target Down!.
+- Then one real solo mission with build A, taking melee hits now and then. Catch a Breath should pause for 5 s after each hit.
+- In the Psykanium, for the fixes of 2026-12-29:
+  - Kill two Elites within 10 s. Confirmed Kill's regeneration must match while both run (`talent_toughness_1`).
+  - In Executioner's Stance kill a Crusher without the talent that highlights Ogryns. The stance must not restart (`veteran_ranged_stance`).
+  - Tag an enemy with several Focus Target stacks, then kill it (`veteran_tag`).
+- In a mission, only if it happens: being netted during the stance ends it.
+
+## 3. Psyker: all the new paths
+
+**Status: open.**
+
+- Psykanium, build A:
+  - Warp Siphon with Essence Harvest, Quietude, Telekine Dome with Sanctuary, Mettle
+  - chain lightning as blitz, which was the case that broke Quietude before
+- Psykanium, build B: Disrupt Destiny, Soulstealer, Warp Expenditure, with a Force Greatsword carrying Momentum.
+- Then one real solo mission with build A.
+
+## 4. Zealot: elite regen and refused restores
+
+**Status: open.**
+
+- Real solo mission with Prime Target. Stand in fire or gas a few times on purpose; procs there must no longer count.
+- Weapons: a Thunder Hammer with Momentum, or a Relic Blade with Syphon.
+
+## 4a. Sister Novitiate: everything is new
+
+**Status: open.**
+
+- Psykanium, with bots in Coherency: the meter shows *Shared Boon*, switches between Ready and Sharing, and never shows Inactive. Without Shared Boon there is no meter, but the statistics run.
+- Psykanium: compare every `dauntless_talent:<talent>` line with the game's figure. Take Expert Duellist, Restored by Violence, the Neural Whip with Invigorating Lashes and a Mace of the Righteous with Slow and Steady at least once. The whip appears as `dauntless_whip`, melee kills as `melee_kill`, and Slow and Steady under `<nil>` as `source=blessing`.
+- Real solo mission with Revitalising Aura. The Meat Grinder keeps dead bodies a moment longer than missions do, so only a mission shows whether these kills are counted correctly.
+- One mission as a client with Revitalising Aura, Sanctified Restoration or Catechism of Repulsion: the `[OFM] client source=…` lines show whether each source was counted at all, the `headroom` lines how the overflow was worked out.
+
+## 5. Blessing sweep
+
+**Status: Confident Strike verified on the Arc Maul (Skitarius); the rest is open.**
+
+Combine this with steps 1–4 by equipping these weapons:
+- Confident Strike on a maul (now follows the game's chain count, for every class)
+- Gloryhunter: bolt pistol, stub revolver or boltgun
+- Inspiring Barrage: flamer or autopistol
+- Reassuringly Accurate: laspistol
+- Born in Blood: shotgun or Meltagun
+- Syphon: Relic Blade (Zealot only), a powered attack through three or more enemies
+- With Gloryhunter or Born in Blood, kill several enemies with one shot
+
+A short Psykanium session per weapon is enough. Blessings show up in the comparison as `<nil> part: mod source=blessing`.
+
+## 6. Multiplayer, ideally with a modded teammate
+
+**Status: open.**
+
+- One mission each as Psyker and Zealot as a client. This shows whether Quietude's Peril reports and the elite and Essence Harvest buffs reach a client. Look for the `[OFM] replenish` and `headroom` lines.
+- One mission as a client with Gloryhunter, Reassuringly Accurate or Syphon. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
+- As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
+- Sharing:
+  - your totals appear on their scoreboard, with Shared as `-` or `0`
+  - turning off `Share mission summary` removes them
+  - a teammate on the old mod version gets no errors
+
+## 7. Wrap-up (development side)
+
+**Status: open.**
+
+1. Fix whatever steps 1–6 turn up. Known candidates:
+   - Data Sensor Protocol's overflow is too high, because the triggering hit's Toughness damage is not seen
+2. Remove the temporary debug code.
+3. Run the final regression.
+4. Open the PRs for #15 and #21.
+
+Steps 1–3 matter most. Step 4 confirms changes to sources already mostly validated, and step 5 can tag along with any of them.
