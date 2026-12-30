@@ -11,6 +11,7 @@
 -- module: OverflowMeter_sources_zealot
 -- author: LucLeto
 local ArchetypeToughnessTemplates = require("scripts/settings/toughness/archetype_toughness_templates")
+local SpecialRulesSettings = require("scripts/settings/ability/special_rules_settings")
 local TalentSettings = require("scripts/settings/talent/talent_settings")
 
 -- ----------------------------------------------------------------------------
@@ -18,13 +19,16 @@ local TalentSettings = require("scripts/settings/talent/talent_settings")
 -- ----------------------------------------------------------------------------
 
 local zealot_settings = TalentSettings.zealot or {}
+local zealot_3_settings = TalentSettings.zealot_3 or {}
+local special_rules = SpecialRulesSettings.special_rules or {}
 
 --- Talent tuning read from the game's talent and toughness settings.
 -- The melee-kill base is the archetype toughness template's; the base talent's +75 %
 -- (`zealot_more_toughness_on_melee`) is a melee replenish stat buff and is applied with the other
 -- stat buffs. The elite-kill regeneration
--- is `zealot.zealot_elite_kills_empowers`. Every value falls back to its 1.13 number when a
--- settings path is missing.
+-- is `zealot.zealot_elite_kills_empowers`. Chorus of Spiritual Fortitude is
+-- `zealot_3.bolstering_prayer` and Fanatic Rage's burst `zealot_3.passive_1`. Every value falls back to
+-- its 1.14 number when a settings path is missing.
 local zealot_toughness_template = ArchetypeToughnessTemplates.zealot
 local zealot_recovery_percentages = zealot_toughness_template and zealot_toughness_template.recovery_percentages
 local melee_kill_base_fraction = zealot_recovery_percentages and zealot_recovery_percentages.melee_kill or 0.05
@@ -33,8 +37,30 @@ local elite_kills_settings = zealot_settings.zealot_elite_kills_empowers
 local elite_kill_regen_total = elite_kills_settings and elite_kills_settings.toughness or 0.15
 local elite_kill_regen_duration = elite_kills_settings and elite_kills_settings.duration or 5
 
+local chorus_settings = zealot_3_settings.bolstering_prayer
+local chorus_rate = chorus_settings and chorus_settings.team_toughness or 0.25
+local chorus_tick_fraction = chorus_settings and chorus_settings.toughness_percentage or 0.2
+
+local shooting_settings = zealot_settings.zealot_toughness_while_shooting
+local shooting_regen_rate = shooting_settings and shooting_settings.toughness or 0.1
+
+local fanatic_rage_settings = zealot_3_settings.passive_1
+local fanatic_rage_burst_fraction = fanatic_rage_settings and fanatic_rage_settings.toughness_on_max_stacks or 0.5
+
+local ally_target_settings = zealot_settings.zealot_melee_kills_restore_toughness_to_target
+local ally_target_kill_fraction = ally_target_settings and ally_target_settings.self_toughness or 0.05
+
 --- Talent buff templates; a buff template tier above 0 means the build has the talent.
 local HEAVY_KILL_BUFF_NAME = "zealot_toughness_on_heavy_kills"
+local SHOOTING_REGEN_BUFF_NAME = "zealot_toughness_while_shooting"
+local ALLY_TARGET_KILL_BUFF_NAME = "zealot_melee_kills_restore_toughness_to_target"
+
+--- Special rule of Stalwart, which has no buff of its own: it adds the restores to Fanatic Rage.
+local FANATIC_RAGE_TOUGHNESS_RULE = special_rules.zealot_fanatic_rage_toughness or "zealot_fanatic_rage_toughness"
+
+--- The buff Fanatic Rage gives at maximum stacks. The server adds it right after Stalwart's burst, and gives
+-- the burst only while the buff is not up, so each new one stands for one burst.
+local FANATIC_RAGE_BUFF_NAME = "zealot_fanatic_rage_buff"
 
 --- The elite-kill regeneration's own buff, which an Elite kill adds or refreshes and the server
 -- syncs to the client; its update function restores while it runs.
@@ -50,8 +76,11 @@ local TALENT_TOUGHNESS_PROC_TEMPLATES = {
 --- Replenish reasons of the Zealot buffs whose `start_func` or `update_func` also runs on the
 -- client: Shroudfield's restore (`zealot_stealth`), the in-melee regeneration
 -- (`talent_toughness_3`), Momentum (`zealot_quickness_active`) and Fanatic Rage at maximum
--- stacks (`fanatic_rage`). Calls without a reason are never captured, because the weapon
--- blessings and the elite-kill regeneration use none and are counted by other means.
+-- stacks (`fanatic_rage`). When hosting, Fanatic Rage's burst makes its call here too. Calls without a
+-- reason are never captured, because the weapon blessings, the elite-kill regeneration and The Voice of
+-- Terra use none and are counted by other means. Nor are Chorus of Spiritual Fortitude (`zealot_channel`)
+-- and Got Your Back (`zealot_melee_kills_restore_toughness_to_target`): a host also sees another Zealot's
+-- calls under those reasons, so they are counted from the player's own channel and kills.
 local REPLENISH_CAPTURE_REASONS = {
     zealot_stealth = true,
     talent_toughness_3 = true,
@@ -129,8 +158,9 @@ local CONTINUOUS_FIRE_TEMPLATES = {
 -- `share_fraction` is 0 because the Zealot has no sharing talent; the estimator mode, the empty
 -- adapter list and `available_max_fraction` only keep the interface uniform with the sharing
 -- archetypes. The remaining fields are inputs for `OverflowMeter_pulses_zealot.lua`. The heavy-kill
--- restore and the two de-duplication windows are hard-coded, the first because the game's buff
--- template hard-codes it as well.
+-- restore, the factor on Chorus's first frame, how long The Voice of Terra goes on after the last shot
+-- and the two de-duplication windows are hard-coded, the first three because the game hard-codes them as
+-- well.
 return {
     continuous_when_full = false,
     has_inactive_state = false,
@@ -154,6 +184,21 @@ return {
 
     elite_kill_regen_buff_name = ELITE_KILL_REGEN_BUFF_NAME,
     elite_kill_regen_rate = elite_kill_regen_total / elite_kill_regen_duration,
+
+    chorus_rate = chorus_rate,
+    chorus_first_frame_factor = 1.75,
+    chorus_tick_fraction = chorus_tick_fraction,
+
+    shooting_regen_buff_name = SHOOTING_REGEN_BUFF_NAME,
+    shooting_regen_rate = shooting_regen_rate,
+    shooting_regen_linger = 0.5,
+
+    fanatic_rage_toughness_rule = FANATIC_RAGE_TOUGHNESS_RULE,
+    fanatic_rage_buff_name = FANATIC_RAGE_BUFF_NAME,
+    fanatic_rage_burst_fraction = fanatic_rage_burst_fraction,
+
+    ally_target_kill_buff_name = ALLY_TARGET_KILL_BUFF_NAME,
+    ally_target_kill_fraction = ally_target_kill_fraction,
 
     replenish_capture_reasons = REPLENISH_CAPTURE_REASONS,
     stealth_capture_reason = STEALTH_CAPTURE_REASON,

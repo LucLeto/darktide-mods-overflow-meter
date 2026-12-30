@@ -10,7 +10,8 @@ end
 local function near(a, b, tolerance) return math.abs(a - b) <= (tolerance or 1e-6) end
 
 local now = 100
-Managers = { time = { has_timer = function() return true end, time = function() return now end } }
+local host = false
+Managers = { time = { has_timer = function() return true end, time = function() return now end }, state = { game_session = { is_server = function() return host end } } }
 local H = assert(loadfile(root .. "/OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_headroom.lua"))()
 
 local MAX = 168
@@ -41,12 +42,14 @@ local SUM = MELEE + WEAK + ELITE
 
 for _, missing in ipairs({ 0, 0.5, 4.2, 8.4, 12, 21, 37.8, 42, 60, 126 }) do
     -- Hosting: the melee restore is applied, then the kill reported, then the talents restore.
+    host = true
     start(missing)
     fill(MELEE)
     local got = H.take(MELEE) + H.take(WEAK) + H.take(ELITE)
     fill(WEAK) fill(ELITE)
     frame(2)
     check("hosting, missing " .. missing, near(got, overflow(SUM, missing)), got)
+    host = false
 
     -- A client whose bar moves after the report.
     start(missing)
@@ -175,17 +178,94 @@ frame(1)
 now = now + 0.15
 check("an unexplained rise expires", near(H.take(MELEE), MELEE))
 
+-- Regeneration counted tick by tick, as the Zealot's in-melee talent does, right before each tick is applied.
+-- A restore the bar never showed (a hit in the same frame hid it) is forgotten all the same, so the next kill
+-- finds the room there really is. In the game this left 1 to 2 points too much overflow for every kill.
+-- What was seen before it was applied shares its amount with the ticks, so up to one memory time of ticks stays.
+local TICK_AMOUNT = 0.09
+for _, case in ipairs({ { true, false, 0 }, { true, true, 0.05 }, { false, false, 0 }, { false, true, 0.25 } }) do
+    for _, hidden in ipairs({ 0.4, 4, 16 }) do
+        host = case[1]
+        start(60)
+        H.take(hidden, case[2]) -- and a hit of the same size: the bar stays where it is
+        for _ = 1, 40 do
+            H.take(TICK_AMOUNT, true)
+            fill(TICK_AMOUNT)
+            frame()
+        end
+        local missing = bar.damage
+        fill(MELEE)
+        local got = H.take(MELEE) + H.take(60)
+        local left = got - overflow(MELEE + 60, missing)
+        check(string.format("hidden restore of %.1f, %s, %s", hidden, host and "hosting" or "client", case[2] and "seen before" or "seen after"),
+            left > -1e-6 and left <= (case[3] / FRAME + 1) * TICK_AMOUNT + 1e-6 and (case[3] > 0 or near(left, 0)), left)
+    end
+end
+
+-- The same as the in-game runner made it: the bar is held, so no tick shows, and a moment later a kill follows.
+host = true
+start(20)
+for _ = 1, 60 do H.take(TICK_AMOUNT, true) frame() end
+for _ = 1, 8 do H.take(TICK_AMOUNT, true) fill(TICK_AMOUNT) frame() end
+do
+    local missing = bar.damage
+    fill(MELEE)
+    local got = H.take(MELEE) + H.take(60)
+    check("hosting, ticks hidden for a second", math.abs(got - overflow(MELEE + 60, missing)) < 0.4, got - overflow(MELEE + 60, missing))
+end
+
+-- A restore the bar never showed, then kills in quick succession with room for all: it is not handed on from one
+-- kill to the next, so a restore that fits exactly does fit.
+for _, case in ipairs({ { false, 12 }, { true, 3 } }) do
+    host = case[1]
+    start(160)
+    H.take(30) -- and a hit of 30 in the same frame
+    for _ = 1, 50 do
+        H.take(2.5)
+        fill(2.5)
+        frame(case[2])
+    end
+    check("hidden restore before a row of kills, " .. (host and "hosting" or "client"), near(H.take(bar.damage), 0), H.take(0))
+end
+
+-- A client whose regeneration and kills all show late: only the regeneration on its way when a kill's rise
+-- arrives may be lost, and no whole restore.
+host = false
+for _, late in ipairs({ 3, 9, 14 }) do
+    start(40)
+    local sum, queue = 0, {}
+    for i = 1, 60 do
+        queue[i] = TICK_AMOUNT
+        sum = sum + H.take(TICK_AMOUNT, true)
+        if i % 20 == 0 then
+            queue[i] = queue[i] + 15
+            sum = sum + H.take(15)
+        end
+        if i > late then fill(queue[i - late]) end
+        frame()
+    end
+    for i = 61 - late, 60 do fill(queue[i]) frame() end
+    local lost = overflow(60 * TICK_AMOUNT + 45, 40) - sum
+    check("client, everything " .. late .. " frames late", lost > -1e-6 and lost <= 3 * late * TICK_AMOUNT + 1e-6, lost)
+end
+
 -- A restore the game never gave stops counting after half a second at most.
 start(50)
 H.take(ELITE)
 frame(31)
 check("a restore that never came is forgotten", near(H.take(50), 0), H.take(0))
 
--- A new maximum starts over from the bar.
+-- A lower maximum starts over from the bar; a higher one keeps what the bar does not show yet.
+bar.max = MAX + 75
+bar.damage = 95
+H.start(bar)
+H.take(10)
+bar.max, bar.damage = MAX, 20
+check("a lowered maximum starts over", near(H.take(20), 0))
 start(20)
 H.take(10)
-bar.max, bar.damage = MAX + 75, 95
-check("a changed maximum starts over", near(H.take(95), 0))
+bar.max = MAX + 15
+check("a raised maximum keeps the restore on its way", near(H.take(20), 10))
 
 -- Continuous restores seen before the game applies them stay in step for a long time.
 start(100)

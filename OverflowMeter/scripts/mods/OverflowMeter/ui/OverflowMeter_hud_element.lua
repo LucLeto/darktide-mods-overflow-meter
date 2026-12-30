@@ -885,16 +885,16 @@ end
 
 --- Adds what the bar gained since the last frame to the gain of the running sample.
 -- Following the bar every frame keeps a restore that damage undoes within the same quarter second,
--- which a per-sample difference would net out. A frame in which maximum Toughness changed is
--- skipped, so a raised cap (such as Duty and Honour's bonus Toughness) is not mistaken for a
--- replenish. The headroom module follows the same values, for the overflow of the discrete restores.
+-- which a per-sample difference would net out. A frame in which maximum Toughness fell is skipped: the
+-- game then takes the difference off the missing Toughness, which is no replenish. A raised maximum
+-- (such as Duty and Honour's bonus Toughness) leaves the missing Toughness alone. The headroom module follows the same values, for the overflow of the discrete restores.
 HudElementOverflowMeter._track_bar_gain = function (self)
     local toughness_extension = self._ctx.toughness_extension
     local toughness_damage = toughness_extension:toughness_damage()
     local max_toughness = toughness_extension:max_toughness()
     local last_damage = self._last_toughness_damage
 
-    if last_damage and last_damage > toughness_damage and self._last_max_toughness == max_toughness then
+    if last_damage and last_damage > toughness_damage and self._last_max_toughness <= max_toughness then
         self._pending_bar_gain = self._pending_bar_gain + last_damage - toughness_damage
     end
 

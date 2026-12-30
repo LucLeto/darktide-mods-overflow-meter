@@ -200,7 +200,7 @@ Complete reference of Skitarius Toughness replenishment. Any replenishment that 
 | Power Overflow | <img src="https://images.steamusercontent.com/ugc/9494943548435459003/138FDB3717BBF82A99E4705EBC59F091BC2B6342/" width="44"> | The talent this mod meters: while at full Toughness, 25 % of the excess Toughness you actively replenish is distributed to each ally in Coherency. |
 | Auto-Repair Doctrines | <img src="https://images.steamusercontent.com/ugc/15480205412231895975/B6A065E0CE1E1E43C50DED3B5C6E80C6CEC94674/" width="44"> | Continuously replenishes 3 % of max Toughness per second, +0.5 %/s per currently held ability charge. |
 | Binary Ballistics Protocol | <img src="https://images.steamusercontent.com/ugc/11945717323485494393/04500A5BEA0050A71A48970E56134D6C9526FF44/" width="44"> | Elite kills restore 15 % Toughness over 3 s (5 %/s, refreshable). |
-| Data Sensor Protocol | <img src="https://images.steamusercontent.com/ugc/16541431713315840342/88FE84F854FA207126117E9B756AD6C3011F9FF6/" width="44"> | When you or a Coherency ally takes health damage, restores 25 % Toughness (15 s cooldown). |
+| Data Sensor Protocol | <img src="https://images.steamusercontent.com/ugc/16541431713315840342/88FE84F854FA207126117E9B756AD6C3011F9FF6/" width="44"> | When you or a Coherency ally takes health damage, restores 25 % Toughness to the one who was hit. You all share one 15 s cooldown. |
 | Entropic Transfer | <img src="https://images.steamusercontent.com/ugc/13183919381563786449/459E247E2AC9684A3C18035B26DC28B74AF3E9C4/" width="44"> | Electrocuting an enemy restores 12 % Toughness over 4 s (3 %/s, refreshable). |
 | Kinetic Energy Distributors | <img src="https://images.steamusercontent.com/ugc/18343475585024670845/F4CC79FEC0A38A5AD4F032706A3ECDFEADE63C2C/" width="44"> | Taking damage restores 25 % Toughness over 5 s (5 %/s; 10 s cooldown). |
 | Omnissian Recharge Litany | <img src="https://images.steamusercontent.com/ugc/12599871299242739814/FC0FA3877435875A2C43627EB2E3DC6E6B88D8EA/" width="44"> | Hitting 3+ enemies with one attack restores 10 % Toughness over 3 s (3.33 %/s; 0.25 s internal cooldown). |
@@ -223,7 +223,7 @@ Complete reference of Skitarius Toughness replenishment. Any replenishment that 
 
 | Name | Icon | Mechanics |
 | --- | --- | --- |
-| Flensing Protocols | <img src="https://images.steamusercontent.com/ugc/12044430078789981717/90AD99217DE66079751879B04D180A37D44231A9/" width="44"> | Elite and Specialist kills restore 15 % Toughness (and 2 Flensing stacks). |
+| Flensing Protocols | <img src="https://images.steamusercontent.com/ugc/12044430078789981717/90AD99217DE66079751879B04D180A37D44231A9/" width="44"> | Elite and Specialist kills, including those of your Servo-Skull, restore 15 % Toughness (and 2 Flensing stacks). |
 | Surge-Extension | <img src="https://images.steamusercontent.com/ugc/12730560071133596249/33BB7E39085E7A9C57B8837BD44ED5E8803B4531/" width="44"> | Gaining a Redline Capacitors stack (spending or gaining a charge) restores 25 % Toughness over 5 s (5 %/s, refreshable). |
 | Invigorating Overload | <img src="https://images.steamusercontent.com/ugc/14264435998497762394/D777587D8BCB1221F9CB55747E04F03B5FBD4FEC/" width="44"> | When the Power Overload overload triggers, you and Coherency allies restore 20 % Toughness (and 20 % stamina). |
 
@@ -236,7 +236,7 @@ Complete reference of Skitarius Toughness replenishment. Any replenishment that 
 | Reassuringly Accurate | <img src="https://images.steamusercontent.com/ugc/2520411179232525014/3BAF122DC6B64673C7A062D257BB3E06F989FBD6/" width="44"> | Critical hit kills restore Toughness, Laspistol: 10 / 12 / 14 / 16 %. |
 | Gloryhunter | <img src="https://images.steamusercontent.com/ugc/2524914144960338357/8ADA540685A2930E2E6A035BEFB1A6ADCAFFA3DA/" width="44"> | Elite kills restore Toughness, Galvanic Rifle: 10–16 %, Phosphor Blast Pistol: 17.5–25 %, Plasma Gun: 17.5–25 %, Stub Revolver: 18–30 % per tier. |
 
-The meter estimates all of the above. Voltaic Restoration's own 20 % is counted on every combat ability use, Data Sensor Protocol's 25 % when you take health damage (at most once per 15 s), and Invigorating Overload's 20 % when the overload triggers, read from your overload stacks; like the game, none of them restores while you are knocked down or stand in fire or gas. Confident Strike is counted the way the game decides it: from your own melee sweeps, and only from the second chained hit on (a sweep that hits nothing, or starts a new combo, restarts the chain). What these talents restore to allies, other ally-targeted restores and coherency regeneration are excluded by design because they cannot feed Power Overflow. A Voltaic Overcharge restore that lands at full Toughness is surfaced as a brief `Discharge: ~X Toughness per ally` flash and a peak-marker spike rather than folding into the sustained rate.
+The meter estimates all of the above. Voltaic Restoration's own 20 % is counted on every combat ability use, Data Sensor Protocol's 25 % when the talent triggers for a hit on you (when it triggers for an ally, the ally gets the Toughness and nothing is counted), and Invigorating Overload's 20 % when the overload triggers, read from your overload stacks; like the game, none of them restores while you are knocked down or stand in fire or gas. Confident Strike is counted the way the game decides it: from your own melee sweeps, and only from the second chained hit on (a sweep that hits nothing, or starts a new combo, restarts the chain). What these talents restore to allies, other ally-targeted restores and coherency regeneration are excluded by design because they cannot feed Power Overflow. A Voltaic Overcharge restore that lands at full Toughness is surfaced as a brief `Discharge: ~X Toughness per ally` flash and a peak-marker spike rather than folding into the sustained rate.
 
 ## Veteran (Born Leader) replenishment sources
 
@@ -293,10 +293,10 @@ The meter measures continuous sharing below full Toughness from your own replica
 
 At full Toughness the bar is static, so the meter switches to modelling the sources instead:
 
-* **Discrete self-replenishes** are inferred from their trigger events - kills, weapon blessings (see [How weapon blessings are counted](#how-weapon-blessings-are-counted)) and shouts, plus **Target Down!** (when the enemy you tagged last dies, whoever kills it, scaled by the Focus Target stacks that tag used up; still counted when a teammate re-tags your Focus Target) and **On Your Toes** (read at the weapon swap from your replicated Specialist stack count, including the automatic draw when Volley Fire / Executioner's Stance pulls out your ranged weapon, honouring the game's 3 s per-side cooldown).
+* **Discrete self-replenishes** are inferred from their trigger events - kills, weapon blessings (see [How weapon blessings are counted](#how-weapon-blessings-are-counted)) and shouts, plus **Target Down!** (when the enemy you tagged last dies, whoever or whatever kills it, so also a boss that burns itself to death; scaled by the Focus Target stacks that tag used up; still counted when a teammate re-tags your Focus Target) and **On Your Toes** (counted whenever a weapon is drawn that your kills with the other weapon have charged: by hand, by Volley Fire / Executioner's Stance, while you are stunned, or because you dropped something you carried; once every 3 s per side, as in game). Taking the same weapon back in hand, for example after a ladder or a grenade, restores nothing and is not counted.
 * **Continuous talent regeneration** that keeps ticking while already at full is modelled from its own active window: **Executioner's Stance** (10 %/s while the stance is up, refreshed by highlighted kills: Elites and Specialists, with The Bigger they Are ... also Ogryns, Monstrosities and captains, and with Counter-Fire ordinary ranged enemies), **Catch a Breath** (5 %/s once you have not been hit in melee for 5 s) and **Confirmed Kill**'s over-time regeneration (2 %/s for 10 s after each Elite or Specialist kill, several at once). All three are scaled by your current replenishment modifiers, so Tunnel Vision and debuffs such as toxic gas are reflected, and they stop while the game refuses replenishment. Being disabled (netted, pounced) ends Executioner's Stance, as in game; the other two run on.
 
-Because these two paths are mutually exclusive - the bar delta below full, the model at full - nothing is counted twice. The remaining at-full undercount is **Field Improvisation** (1 %/s near your deployed Medi-Pack), which has no reliable client-side signal for the proximity check. Note also that **Duty and Honour**'s +75 bonus Toughness is *not* counted: it raises maximum Toughness rather than replenishing it, so Born Leader does not share it.
+Because these two paths are mutually exclusive - the bar delta below full, the model at full - nothing is counted twice. The remaining at-full undercount is **Field Improvisation** (1 %/s near a deployed Medi-Pack) in online missions: the server restores it and tells your client nothing about it. When your own PC runs the game (solo play), it is counted exactly. Note also that **Duty and Honour**'s +75 bonus Toughness is *not* counted: it raises maximum Toughness rather than replenishing it, so Born Leader does not share it.
 
 ## Sister Novitiate (Shared Boon) replenishment sources
 
@@ -354,26 +354,27 @@ The Zealot has no Toughness-sharing talent, so there is no live meter; only the 
 | Source | Mechanics | How the overflow is tracked |
 | --- | --- | --- |
 | Melee Kill | 5 % per melee kill, +75 % from the Zealot's base melee-kill talent. | Local attack reports. |
-| Chastise the Wicked | The dash replenishes 50 % when it starts; ignores stat buffs. | Your own lunging state. |
-| Heavy-attack kills (`zealot_toughness_on_heavy_kills`) | 10 % per kill with a heavy attack. | Local attack reports. |
-| Dodge restore (`zealot_toughness_on_dodge`) | 15 % per successful dodge (0.5 s cooldown). | The proc activation the server reports to you. |
-| Elite-kill regeneration (`zealot_elite_kills_empowers`) | 15 % over 5 s (3 %/s) after an Elite kill, refreshed by the next one. | Its buff, which the server syncs to you, while it runs. |
-| Shroudfield restore | 50 % when Shroudfield starts. | The talent's own client-side replenish request. |
-| In-melee regeneration (`zealot_toughness_in_melee`) | 2.5 % per second plus 1 % per additional enemy within 5 m, up to 7.5 %/s. | The talent's own client-side replenish request. |
-| Momentum (Inexorable Judgement) | 0.5 %/s per Momentum stack while its bonus is active. | The talent's own client-side replenish request. |
-| Fanatic Rage at maximum | 2 %/s while at maximum Fanatic Rage stacks. | The talent's own client-side replenish request. |
+| Fury of the Faithful | The dash replenishes 50 % when it starts; ignores stat buffs. | Your own lunging state. |
+| Vicious Offering | 10 % per kill with a heavy attack. | Local attack reports. |
+| Second Wind | 15 % per successful dodge (0.5 s cooldown). | The proc activation the server reports to you. |
+| Prime Target | 15 % over 5 s (3 %/s) after an Elite kill, refreshed by the next one. | Its buff, which the server syncs to you, while it runs. |
+| Invigorating Revelation | 50 % when Shroudfield starts. | The talent's own client-side replenish request. |
+| Enemies Within, Enemies Without | 2.5 % per second plus 1 % per additional enemy within 5 m, up to 7.5 %/s. | The talent's own client-side replenish request. |
+| Retributor's Stance (Inexorable Judgement) | 0.5 %/s per spent Momentum stack while its bonus is active. | The talent's own client-side replenish request. |
+| Stalwart (Blazing Piety) | 50 % when Fury triggers, then 2 %/s while Fury is active. The 50 % comes again only after Fury has run out. | The 2 %/s: the talent's own client-side replenish request. The 50 %: the buff Fury gives you; when you host, the game's own restore. |
+| Chorus of Spiritual Fortitude | 25 %/s while you sing, plus 20 % at once and every 0.8 s. A full Chorus has five of these pulses, and each also raises your maximum Toughness. | Your own Chorus, frame by frame. Another Zealot's Chorus is support you receive and is not counted at full. |
+| The Voice of Terra | 10 %/s while you shoot and for 0.5 s after the last shot. Throwing knives count as shots. | Your own shooting state, as an even rate. |
+| Got Your Back | 5 % for you when you kill an enemy in melee that was attacking somebody else. | Local attack reports, and the enemy's target. |
 | Weapon blessings | Fixed-percentage blessings, including the Flamer's continuous-fire restore; ignore stat buffs. The multi-hit blessings of the Heavy Eviscerator and the Thunder Hammer restore 12–15 % per proc depending on tier, and do scale with stat buffs. Confident Strike restores only from the second chained hit on. | See [How weapon blessings are counted](#how-weapon-blessings-are-counted). |
 
 **How the client-side replenish requests work.** Several Zealot buffs run their update functions on your own client too, and ask the game to replenish your Toughness there. On a client that request does nothing, because the server owns your Toughness, but the mod can see it. That makes it an exact feed for these sources at full Toughness. Only a fixed list of reasons for your own character is counted, so nothing is double-counted against the other paths.
 
 **Refused replenishes.** The game restores nothing while you are knocked down (unless you are being force-assisted), and nothing but ability restores while you stand in fire or gas. The mod applies the same rules to every source above, so procs and kills in those moments are not counted either.
 
-Not counted while at full Toughness (an undercount of `Overflowed`, and therefore of `Generated`):
+Not counted while at full Toughness, because they are not part of your build:
 
-* Bolstering Prayer's channel regeneration (server-only ticks).
-* The while-shooting regeneration (server-only).
-* Fanatic Rage's 50 % on reaching maximum stacks (a server-only proc; it is only seen when you host, for example in solo play).
-* The self-portion of melee kills that restore Toughness to the ally the enemy was targeting (a server-only proc).
+* What other Zealots give you: their Chorus of Spiritual Fortitude, and the 7.5 % from their Got Your Back.
+* Mortis Trials rewards that restore Toughness.
 
 ## Psyker replenishment sources
 
@@ -382,23 +383,20 @@ The Psyker has no Toughness-sharing talent either, so only the mission statistic
 | Source | Mechanics | How the overflow is tracked |
 | --- | --- | --- |
 | Melee Kill | 5 % per melee kill. | Local attack reports. |
-| Soulstealer | 7.5 % per kill with a warp attack: force staff attacks, Smite, Assail, Brain Rupture, Soulblaze, electrocution and the force swords' warp attacks. | Local attack reports. A kill counts as a warp kill when the game's weapon, projectile and explosion templates pair its damage profile with a warp damage type. |
-| Warp Expenditure, per hit | 2.5 % on the first enemy each melee attack hits, unless that hit is a weakspot kill. | Local attack reports; melee hits within 0.2 s of an attack's first hit belong to that attack. |
+| Soulstealer | 7.5 % per kill with a warp attack: force staff attacks (also the Purgatus staff's flames), Smite, Assail, Brain Rupture, Soulblaze, electrocution and the force swords' warp attacks (also the last hit of the Blaze Force Sword's special). It also restores when the enemy your Brain Rupture is locked on dies while the charge is at 50 % or more, whoever killed it. | Local attack reports. A kill counts as a warp kill when the game's weapon, projectile and explosion templates pair its damage profile with a warp damage type. The locked target's death has no attack report and is counted from the event the game sends for it. |
+| Warp Expenditure, per hit | 2.5 % on the first enemy each melee attack hits, unless that hit is a weakspot kill. While the Blaze Force Sword's special is stuck in an enemy, each of its hits restores. | Local attack reports; melee hits within 0.2 s of a swing's first hit belong to that swing. The hits of a stuck weapon are known by their damage profile and count one by one. |
 | Warp Expenditure, weakspot kills | 15 % over 3 s after a melee weakspot kill. | The talent's own client-side replenish request. |
 | Quietude | 0.4 % per 1 % of Peril generated, and as much per 1 % quelled (venting, passive quelling, Scrier's Gaze's quell). | The game's own reports of each Peril change, which reach your client too; a change they did not cover is taken from your Peril each frame. |
 | Mettle | 10 % over 4 s after a critical hit. | The talent's own client-side replenish request. |
 | Souldrinker | 15 % over 5 s after a Soulblaze kill. | The talent's own client-side replenish request. |
 | Scrier's Gaze | 2.5 %/s while active. | The ability's own client-side replenish request. |
-| Telekine Dome (Sanctuary) | 10 %/s inside your own dome. | The dome's own client-side replenish request, while the dome you stand in is yours. |
+| Telekine Dome (Sanctuary) | 10 %/s inside your own dome. | The dome's own client-side replenish request, for the dome you cast yourself. When your dome overlaps a teammate's, only your dome's part counts. |
 | Disrupt Destiny | 25 % over 2.5 s per marked kill. | Its bonus buff, which the server syncs to you, while it runs. |
 | Essence Harvest (Warp Siphon) | 30 % over 5 s (6 %/s) after gaining a Warp Charge, restarted by the next one. | Its buff, which the server syncs to you, while it runs. |
+| Psychic Leeching (Empowered Psionics) | 20 % when you use your blitz with an Empowered Psionics charge: once per Smite cast, Brain Rupture hit or Assail throw. | Your blitz uses and the charges. When you host, the charges are read from the game. As a client the mod counts them itself from the Empowered Psionics buff the server syncs to you, because that buff can show a charge the server has already used. |
 | Weapon blessings | Fixed-percentage blessings ignore stat buffs. The Force Greatsword's multi-hit blessing restores 12–15 % per proc depending on tier, and does scale with stat buffs. Confident Strike restores only from the second chained hit on. | See [How weapon blessings are counted](#how-weapon-blessings-are-counted). |
 
-Soulstealer, Warp Expenditure's per-hit restore and Quietude are restores that only the server runs, so they are counted from what triggers them on every machine, also when you host; so are Disrupt Destiny and Essence Harvest, from their buffs. The client-side replenish requests and refused replenishes work as described for the Zealot. A teammate's Telekine Dome is support you receive and stays out of your totals.
-
-Not counted while at full Toughness (an undercount of `Overflowed`, and therefore of `Generated`):
-
-* Psychic Leeching's 20 % when you use your blitz while Empowered Psionics is active (a server-only proc).
+Soulstealer, Warp Expenditure's per-hit restore, Quietude and Psychic Leeching are restores that only the server runs, so they are counted from what triggers them on every machine, also when you host; so are Disrupt Destiny and Essence Harvest, from their buffs. The client-side replenish requests and refused replenishes work as described for the Zealot. A teammate's Telekine Dome is support you receive and stays out of your totals.
 
 ## Settings
 
@@ -433,22 +431,22 @@ Power Overflow, Born Leader and Shared Boon are processed by the server, and mul
 * Kill- and hit-based pulses are inferred from local attack reports and can differ slightly from the server's proc order (for example an explosion hit that kills its target).
 * An Elite that bleeds or burns to death counts for Gloryhunter when the weapon in your hand can cause that bleeding or burning itself, even if something else of yours caused it.
 * *(Born Leader)* The continuous regeneration counted while at full Toughness is modelled from talent selection and timers rather than read from the server's buffs, so its active windows are approximations. Catch a Breath's cooldown restarts with every melee attack on you, blocked ones included, but your client hears of it a moment after the server.
-* *(Born Leader)* Field Improvisation's 1 %/s near a deployed Medi-Pack is not counted while at full Toughness (no reliable client-side proximity signal), and Duty and Honour's +75 bonus Toughness is excluded by design because it raises maximum Toughness rather than replenishing it.
+* *(Born Leader)* Field Improvisation's 1 %/s near a deployed Medi-Pack is not counted while at full Toughness in online missions, because the server tells your client nothing about it; in solo play it is counted. Duty and Honour's +75 bonus Toughness is excluded by design because it raises maximum Toughness rather than replenishing it.
+* *(Born Leader)* In online missions On Your Toes can miss a restore when an enemy bleeds or burns to death, or dies in an explosion, just before you put your weapon away: the server's report arrives after the swap and does not say which weapon you held.
 * Replenishment the server refuses (while dead or knocked down, or standing in fire or toxic gas) is not counted, for any class. Your client learns about such a state a moment after the server, so a restore right at its start or end can be judged wrongly.
-* *(Skitarii)* Data Sensor Protocol is counted when your health drops, so damage that is healed again within the same frame is missed.
+* *(Skitarii)* In online missions your client sees when Data Sensor Protocol triggers, but not for whom. The meter counts it for you when your health drops at about the same time. If an ally triggers it and you lose health at nearly the same moment, 25 % too much is counted. If your damage is healed again at once, the restore is missed. When you host (solo play, the Psykhanium) it is exact.
 * *(Sister Novitiate)* Attack reports reach your client a moment after the hit, so with fast weapons Restored by Violence can assign a hit to the next attack. When one swing kills several enemies just as the keystone reaches 8 stacks, Catechism of Repulsion can count one or two kills too many. The restores of Strength in Congregation and Sanctified Restoration, one a second in the game, are counted as an even rate. The at-full gaps listed under [Sister Novitiate replenishment sources](#sister-novitiate-shared-boon-replenishment-sources) are not counted.
-* *(Zealot)* The at-full gaps listed under [Zealot replenishment sources](#zealot-replenishment-sources) are not counted.
-* *(Psyker)* Attack reports carry neither the damage type nor which enemy an attack hit first, so Soulstealer's warp kills are recognised from the damage profile, and Warp Expenditure's per-hit restore from the time between melee hits. A Peril correction from the server counts as a Peril change, so it can add a little to Quietude. While your own Telekine Dome overlaps a teammate's, the teammate's ticks are counted too. The at-full gaps listed under [Psyker replenishment sources](#psyker-replenishment-sources) are not counted.
+* *(Zealot)* Each pulse of Chorus of Spiritual Fortitude raises your maximum Toughness, and your client sees that a moment late, so `Overflowed` can be about 1 to 3 % too low during a Chorus, and more with a high ping. Got Your Back uses the enemy's last known target: an enemy that changes its target in the moment it dies can be judged wrongly, and a kill that is reported after the enemy is already gone is left out. The Voice of Terra is counted as an even rate.
+* *(Psyker)* Attack reports carry neither the damage type nor which enemy an attack hit first, so Soulstealer's warp kills are recognised from the damage profile, and Warp Expenditure's per-hit restore from the damage profile and the time between melee hits. A Peril correction from the server counts as a Peril change, so it can add a little to Quietude. Three small errors are possible only when you do not host: when the enemy your Brain Rupture is locked on dies just before the charge reaches 50 %, Soulstealer's restore can be counted although the server did not give it; and when a kill gives an Empowered Psionics charge at the very moment a Smite cast ends, one Psychic Leeching restore can be missed; and a Brain Rupture on an enemy that a teammate has just killed can count one Psychic Leeching restore too early.
 
 ### Mission summary
 
 The summary inherits all of the above, plus:
 
-* **`Replenished` follows the Toughness bar frame by frame.** A gain that incoming damage cancels within the same frame is netted out, and a frame in which maximum Toughness changes (such as Duty and Honour's bonus Toughness) is skipped.
+* **`Replenished` follows the Toughness bar frame by frame.** A gain that incoming damage cancels within the same frame is netted out: in solo play that made `Replenished` 2 to 3 % too low. A frame in which maximum Toughness falls (such as when Duty and Honour's bonus Toughness ends) is skipped.
 * **Tracking goes on while the meter is hidden.** The game stops updating HUD elements while a menu, the tactical overlay or a wheel is open, but Toughness keeps regenerating and the talents keep sharing, so the mod keeps tracking from its own per-frame update and the meter shows the new values when it reappears.
 * **`Overflowed` needs the missing Toughness from just before each restore, which the bar rarely shows.** One kill can trigger several restores, and your bar may show some of them already, or none yet. The mod follows the bar every frame and keeps count of what the restores it knows have filled and the bar does not show yet, so together they are measured against what was really missing. A large restore from someone else within a tenth of a second before one of yours can be mistaken for yours, and damage taken in the same frame as a restore makes the ones right after it look slightly too large. This only concerns the statistics: whether a Skitarius restore landed at full, which decides what Power Overflow shares, is still read from the bar at the trigger.
 * *(Power Overflow)* Toughness wasted while **below** full counts as `Overflowed` but never as `Shared`: the talent only procs when the replenishment restored nothing at all, so a partial clamp is wasted without being shared. Expect `Shared` to be well under 25 % of `Generated`.
-* *(Born Leader)* When Duty and Honour raises maximum Toughness in the same instant Voice of Command restores it, that one bar-delta sample is skipped by the max-change guard, so `Replenished` misses that shout's restored portion.
 * `Shared` is what the talent *offers*. The server does not tell clients how much each ally actually received, and per-ally delivery is out of scope.
 * **Only your own totals are computed.** A teammate's values come only from their own Overflow Meter, through the shared summary; nothing is inferred for players without the mod, and Ogryns, Arbites and Hive Scum are not tracked yet.
 * **`Generated` is meant to be your own build's generation, but teammates' support leaks into it below full.** `Replenished` is read from your Toughness bar, which cannot tell where Toughness came from. So while you are missing Toughness, it also includes what teammates give you: coherency regeneration, an Arbites' drone, a Psyker's dome. At full Toughness such ally support is deliberately not counted as `Overflowed`. *(Born Leader, Shared Boon)* What a teammate's own sharing talent gives you below full also counts as `Shared`, although the game does not pass it on again.

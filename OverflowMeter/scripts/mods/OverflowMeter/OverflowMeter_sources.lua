@@ -67,7 +67,6 @@ local voltaic_restoration_fraction = voltaic_restoration_settings and voltaic_re
 
 local data_sensor_settings = cryptic_settings.cryptic_ally_coherency_defenses
 local data_sensor_fraction = data_sensor_settings and data_sensor_settings.toughness_percent_to_regen or 0.25
-local data_sensor_cooldown = data_sensor_settings and data_sensor_settings.toughness_cooldown_duration or 15
 
 local overload_settings = cryptic_settings.overload
 local overload_restore_fraction = overload_settings and overload_settings.toughness_percent_restored or 0.2
@@ -390,7 +389,7 @@ local adapters = {
 -- remaining fields are pulse inputs for `OverflowMeter_pulses.lua`: the blessing template sets,
 -- restore fractions, Voltaic Overcharge's charge cap and full-charge keyword, the Discharge
 -- damage profile and special rule, the talent buffs that gate the kill and hit pulses, Data
--- Sensor Protocol's cooldown, and the overload keystone's stack buff and restore rule.
+-- Sensor Protocol's buff, and the overload keystone's stack buff and restore rule.
 return {
     continuous_when_full = true,
     has_inactive_state = true,
@@ -422,7 +421,6 @@ return {
     voltaic_restoration_talent_buff_name = "cryptic_coherency_toughness_on_ability",
 
     data_sensor_fraction = data_sensor_fraction,
-    data_sensor_cooldown = data_sensor_cooldown,
     data_sensor_talent_buff_name = "cryptic_ally_coherency_defenses_toughness",
 
     overload_restore_fraction = overload_restore_fraction,

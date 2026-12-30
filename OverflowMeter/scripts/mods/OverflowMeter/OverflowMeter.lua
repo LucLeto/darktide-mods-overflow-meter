@@ -13,8 +13,9 @@
 --
 -- DMF keeps only one hook per mod and method, so the hooks several pulse modules need
 -- (`PlayerUnitBuffExtension._set_proc_active_start_time`, `PlayerUnitBuffExtension.add_proc_event`,
--- `AttackReportManager.add_attack_result` and `Toughness.replenish_percentage`) are registered
--- here once and dispatched to the pulse module the HUD element enabled, `mod._active_pulses`.
+-- `AttackReportManager.add_attack_result`, `MinionDeathManager.set_dead` and
+-- `Toughness.replenish_percentage`) are registered here once and dispatched to the pulse module the HUD
+-- element enabled, `mod._active_pulses`.
 -- module: OverflowMeter
 -- author: LucLeto
 local mod = get_mod("OverflowMeter")
@@ -294,6 +295,22 @@ mod:hook_safe(CLASS.AttackReportManager, "add_attack_result", function (self, da
     end
 
     pulses.on_attack_result(damage_profile, attacked_unit, attacking_unit, attack_direction, hit_world_position, hit_weakspot, damage, attack_result, attack_type, damage_efficiency, is_critical_strike)
+end)
+
+-- An enemy died and becomes a ragdoll. A client runs this too, before the body goes. Dispatched to the
+-- enabled pulse module when it follows deaths.
+mod:hook_safe(CLASS.MinionDeathManager, "set_dead", function (self, unit, attack_direction, hit_zone_name, damage_profile_name)
+    local pulses = mod._active_pulses
+
+    if not pulses or not pulses.enabled then
+        return
+    end
+
+    local on_minion_set_dead = pulses.on_minion_set_dead
+
+    if on_minion_set_dead then
+        on_minion_set_dead(unit, attack_direction, damage_profile_name)
+    end
 end)
 
 -- ----------------------------------------------------------------------------

@@ -3,20 +3,23 @@
 -- cap and everything that lands at full. This module infers that part from client-side signals:
 -- kills and hits in local attack reports (melee kills, Soulstealer's warp kills and Warp
 -- Expenditure's per-hit restore), weapon blessing procs, Confident Strike's chained hits, the
--- Peril changes Quietude converts, and the Psyker buffs whose replenish also runs on the client
--- (Mettle, Souldrinker, Scrier's Gaze, Warp Expenditure's weakspot-kill regeneration, and the
--- Telekine Dome's while the dome is the Psyker's own). It also models Disrupt Destiny's
--- marked-kill restore and Essence Harvest's regeneration while their buffs run: the first
--- replenish carries no reason to capture, the second runs on the server only. Restores the game
--- refuses (knocked down, standing in fire or gas) are not counted.
+-- Peril changes Quietude converts, the blitz uses Psychic Leeching restores for, and the Psyker
+-- buffs whose replenish also runs on the client (Mettle, Souldrinker, Scrier's Gaze, Warp
+-- Expenditure's weakspot-kill regeneration, and the Telekine Dome's for the Psyker's own dome). It
+-- also models Disrupt Destiny's marked-kill restore and Essence Harvest's regeneration while their
+-- buffs run: the first replenish carries no reason to capture, the second runs on the server only.
+-- Restores the game refuses (knocked down, standing in fire or gas) are not counted.
 --
--- Soulstealer, Warp Expenditure's per-hit restore and Quietude are proc functions of buffs the
--- game does not predict, so only the server runs them. They are counted from their triggers on
--- every machine, also when hosting, so solo play checks the same path a client uses. Quietude
--- converts every Peril change the game reports to the buff system, and those reports are queued
--- on the client too, so the module follows them; Peril changes they did not cover (a correction
--- from the server, or a talent that changes Peril on the server only) are taken from the Peril
--- itself each frame.
+-- Soulstealer, Warp Expenditure's per-hit restore, Quietude and Psychic Leeching are proc
+-- functions of buffs the game does not predict, so only the server runs them. They are counted
+-- from their triggers on every machine, also when hosting, so solo play checks the same path a
+-- client uses. Quietude converts every Peril change the game reports to the buff system, and those
+-- reports are queued on the client too, so the module follows them; Peril changes they did not
+-- cover (a correction from the server, or a talent that changes Peril on the server only) are
+-- taken from the Peril itself each frame. Psychic Leeching needs a charge of Empowered Psionics,
+-- and only the server knows those. When hosting, the module reads the game's own count. A client
+-- keeps its own: it plays its frames before the server does and hears of a new charge after it, so
+-- a blitz use waits until the server has handled it.
 --
 -- The HUD element drains `pending_excess`, the clamped excess of every restore in Toughness
 -- points, each sample. The Psyker shares nothing, so the burst queues of the sharing archetypes
@@ -27,8 +30,8 @@
 -- `OverflowMeter_blessings.lua`.
 --
 -- After a misprediction the client re-simulates the local unit's last frames, running its buffs
--- and Peril again. Replenish requests, sweeps and Peril reports seen while the unit re-simulates
--- were already counted the first time, so they are ignored.
+-- and Peril again. Replenish requests, sweeps, blitz uses and Peril reports seen while the unit
+-- re-simulates were already counted the first time, so they are ignored.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses_psyker`.
 -- `on_proc_active`, `on_proc_event`, `on_attack_result` and `on_replenish_percentage` are called
@@ -49,9 +52,18 @@ local ScriptUnit = ScriptUnit
 local Managers = Managers
 local type = type
 
+local proc_events = BuffSettings.proc_events or {}
+
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
-local PROC_EVENT_WARP_CHARGE_CHANGED = BuffSettings.proc_events and BuffSettings.proc_events.on_warp_charge_changed or "on_warp_charge_changed"
+local PROC_EVENT_WARP_CHARGE_CHANGED = proc_events.on_warp_charge_changed or "on_warp_charge_changed"
+local PROC_EVENT_HIT = proc_events.on_hit or "on_hit"
+local PROC_EVENT_CHAIN_LIGHTNING_START = proc_events.on_chain_lightning_start or "on_chain_lightning_start"
+local PROC_EVENT_CHAIN_LIGHTNING_FINISH = proc_events.on_chain_lightning_finish or "on_chain_lightning_finish"
+local PROC_EVENT_ACTION_DAMAGE_TARGET = proc_events.on_action_damage_target or "on_action_damage_target"
+local PROC_EVENT_SHOOT_PROJECTILE = proc_events.on_shoot_projectile or "on_shoot_projectile"
+--- Damage type of the blitz Brain Burst, which Empowered Psionics tells it by.
+local DAMAGE_TYPE_SMITE = "smite"
 local WARP_CHARGE_EXPLODING = "exploding"
 --- Peril change below which the Peril and the reports count as agreeing (rounding only).
 local PERIL_EPSILON = 1e-6
@@ -59,7 +71,8 @@ local PERIL_EPSILON = 1e-6
 --- Labels of the counted sources: the game's replenish reason where the source has one, which
 -- lets the TEMPORARY solo-play comparison set each source against the game's own figure. Warp
 -- Expenditure's per-hit restore has its own label, so the comparison can tell it from the
--- regeneration that shares its reason, and so do the Peril changes no report covered.
+-- regeneration that shares its reason, and so do the Peril changes no report covered. The game
+-- gives no reason for Psychic Leeching, so it is counted under the label of the weapon blessings.
 local SOURCE_MELEE_KILL = "melee_kill"
 local SOURCE_WARP_KILL = "talent_toughness_2"
 local SOURCE_MELEE_HIT = "psyker_melee_hit"
@@ -73,11 +86,26 @@ local SOURCE_CONTINUOUS_MODEL = "continuous_model"
 --- Timer value for "never happened", so the first hit always starts an attack.
 local NEVER = -math.huge
 
+--- Blitz uses of a client that wait for the server's state, oldest first: the event and the frame it
+-- was made in. They wait a fraction of a second, so the most kept at once is never reached unless
+-- the connection stalls.
+local MAX_WAITING_USES = 16
+local waiting_events = {}
+local waiting_frames = {}
+local num_waiting_uses = 0
+
+for i = 1, MAX_WAITING_USES do
+    waiting_events[i] = false
+    waiting_frames[i] = 0
+end
+
 --- Pulse state.
 -- Besides the queue and the local Psyker's unit, extensions, components and talent flags, it
 -- holds the Peril seen last frame, whether it was exploding and how much the Peril reports since
--- then changed it, and when the last melee attack's first hit landed. `continuous_source` labels
--- the modelled regeneration for the TEMPORARY solo-play comparison.
+-- then changed it, when the last swing's first hit landed, and for Psychic Leeching the buff that
+-- shows the charges of Empowered Psionics, the most there can be, and a client's own count of them
+-- with the new ones it has yet to add. `continuous_source` labels the modelled regeneration for the
+-- TEMPORARY solo-play comparison.
 local Pulses = {
     enabled = false,
     continuous_source = SOURCE_CONTINUOUS_MODEL,
@@ -94,6 +122,11 @@ local Pulses = {
     has_melee_hit_talent = false,
     has_warp_generation_talent = false,
     has_vent_talent = false,
+    has_empowered_restore = false,
+    empowered_buff_name = nil,
+    empowered_max_charges = 0,
+    empowered_charges = 0,
+    new_charges = 0,
     last_warp_charge = 0,
     last_warp_charge_exploding = false,
     reported_warp_change = 0,
@@ -124,9 +157,25 @@ local function _has_talent_buff(talent_extension, buff_extension, buff_template_
     return buff_extension ~= nil and buff_extension.has_buff_using_buff_template ~= nil and buff_extension:has_buff_using_buff_template(buff_template_name)
 end
 
+--- Returns whether the build has a talent special rule.
+-- ?tab: talent_extension local player's talent extension
+-- string: rule_name special rule name
+-- treturn: bool
+local function _has_special_rule(talent_extension, rule_name)
+    return talent_extension ~= nil and talent_extension.has_special_rule ~= nil and talent_extension:has_special_rule(rule_name) and true or false
+end
+
+--- Returns the last frame a client has the server's state of.
+-- treturn: ?int nil when hosting
+local function _received_frame()
+    local unit_data_extension = Pulses.unit_data_extension
+
+    return unit_data_extension and unit_data_extension.last_received_fixed_frame and unit_data_extension:last_received_fixed_frame() or nil
+end
+
 --- Enables the module for the local player's unit and caches its extensions, components and
--- talent flags. The HUD element calls it again every second while supported, so the Peril and
--- attack trackers only restart when the module was disabled or the unit changed.
+-- talent flags. The HUD element calls it again every second while supported, so the Peril, attack
+-- and charge trackers only restart when the module was disabled or the unit changed.
 -- param: unit local player unit
 -- tab: buff_extension its buff extension
 -- tab: toughness_extension its toughness extension
@@ -153,12 +202,25 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Pulses.has_warp_generation_talent = _has_talent_buff(talent_extension, buff_extension, Sources.warp_generation_talent_buff_name)
     Pulses.has_vent_talent = _has_talent_buff(talent_extension, buff_extension, Sources.vent_talent_buff_name)
 
+    local has_empowered_restore = buff_extension.current_stacks ~= nil and _has_special_rule(talent_extension, Sources.empowered_restore_rule)
+    local has_increased_charges = _has_special_rule(talent_extension, Sources.empowered_increased_rule)
+    local empowered_buff_name = has_increased_charges and Sources.empowered_increased_buff_name or Sources.empowered_buff_name
+
+    if not same_unit or has_empowered_restore ~= Pulses.has_empowered_restore or empowered_buff_name ~= Pulses.empowered_buff_name then
+        Pulses.has_empowered_restore = has_empowered_restore
+        Pulses.empowered_buff_name = empowered_buff_name
+        Pulses.empowered_max_charges = has_increased_charges and Sources.empowered_increased_max_charges or Sources.empowered_max_charges
+        Pulses.empowered_charges = has_empowered_restore and buff_extension:current_stacks(empowered_buff_name) or 0
+        Pulses.new_charges = 0
+        num_waiting_uses = 0
+    end
+
     if not same_unit then
         Blessings.reset()
         Headroom.start(toughness_extension)
 
-        if Pulses.has_warp_kill_talent then
-            Sources.prepare_warp_profiles()
+        if Pulses.has_warp_kill_talent or Pulses.has_melee_hit_talent then
+            Sources.prepare_profiles()
         end
 
         Pulses.last_warp_charge = warp_charge_component and warp_charge_component.current_percentage or 0
@@ -190,10 +252,16 @@ Pulses.disable = function()
     Pulses.has_melee_hit_talent = false
     Pulses.has_warp_generation_talent = false
     Pulses.has_vent_talent = false
+    Pulses.has_empowered_restore = false
+    Pulses.empowered_buff_name = nil
+    Pulses.empowered_max_charges = 0
+    Pulses.empowered_charges = 0
+    Pulses.new_charges = 0
     Pulses.last_warp_charge = 0
     Pulses.last_warp_charge_exploding = false
     Pulses.reported_warp_change = 0
     Pulses.last_melee_attack_t = NEVER
+    num_waiting_uses = 0
 end
 
 --- Returns and clears the clamped excess of the restores since the last sample.
@@ -378,16 +446,116 @@ local function _add_quietude_pulse(change, generation_source, vent_source, befor
     end
 end
 
---- Follows the Psyker's Peril every frame for the changes no Peril report covered.
+--- Returns how many charges of Empowered Psionics the game itself counts. Only the server knows them.
+-- treturn: number
+local function _host_charges()
+    local buffs = Pulses.buff_extension:buffs()
+    local passive_buff_names = Sources.empowered_passive_buff_names
+
+    for i = 1, #buffs do
+        local instance = buffs[i]
+
+        if passive_buff_names[instance:template_name()] then
+            return instance:template_data().charges or 0
+        end
+    end
+
+    return 0
+end
+
+--- Adds the charges a client heard of to its count, up to the most there can be.
+local function _take_new_charges()
+    if Pulses.new_charges == 0 then
+        return
+    end
+
+    local charges = Pulses.empowered_charges + Pulses.new_charges
+
+    Pulses.empowered_charges = charges < Pulses.empowered_max_charges and charges or Pulses.empowered_max_charges
+    Pulses.new_charges = 0
+end
+
+--- Counts what a use of the blitz restores with Psychic Leeching. The start of a Smite cast restores
+-- and its end takes the charge; a Brain Burst hit and an Assail throw do both at once. The game
+-- restores the same to everyone in Coherency, the Psyker included.
+-- string: event proc event name
+-- number: charges charges of Empowered Psionics the use finds
+-- bool: before_applied true when hosting, where the game applies the restore after the event
+local function _add_blitz_pulse(event, charges, before_applied)
+    if charges >= 1 and event ~= PROC_EVENT_CHAIN_LIGHTNING_FINISH then
+        _add_pulse(Sources.empowered_restore_fraction, true, SOURCE_BLESSING, before_applied)
+    end
+end
+
+--- Counts the oldest waiting blitz use of a client and takes its charge.
+-- The server handles a use together with the kills of the same tick, in the order they came. The last
+-- hit of a Smite cast kills before the cast ends, so the end takes a charge that hit gave. Whatever
+-- else kills in the tick of a use comes after it: a Brain Burst's own kill, a knife or a burn.
+--
+-- The stacks of the buff that shows the charges are no substitute for the module's count of them: a
+-- stack gained during a cast that started without one stays when the cast ends, although the server
+-- uses up its charge.
+local function _apply_waiting_use()
+    local event = waiting_events[1]
+
+    num_waiting_uses = num_waiting_uses - 1
+
+    for i = 1, num_waiting_uses do
+        waiting_events[i] = waiting_events[i + 1]
+        waiting_frames[i] = waiting_frames[i + 1]
+    end
+
+    if event == PROC_EVENT_CHAIN_LIGHTNING_FINISH then
+        _take_new_charges()
+    end
+
+    local charges = Pulses.empowered_charges
+
+    _add_blitz_pulse(event, charges, false)
+
+    if charges >= 1 and event ~= PROC_EVENT_CHAIN_LIGHTNING_START then
+        Pulses.empowered_charges = charges - 1
+    end
+end
+
+--- Counts the blitz uses the server has handled, and follows the Psyker's Peril every frame for the
+-- changes no Peril report covered.
+-- The server handles a use one frame after the one it was made in, so its state must be past that. The
+-- buff that shows the charges of Empowered Psionics never has fewer stacks than there are charges.
+-- When it has, a use was missed, such as one only seen while the unit re-simulated. While a use waits
+-- that says nothing: its stack can go before the server's state arrives.
+--
 -- The reports counted in `on_proc_event` are subtracted from the change since last frame. What
 -- remains is a correction from the server or a change a talent made on the server only, and it
--- counts the same way, except that the bar may already show its restore. Peril cleared after Perils of the Warp is skipped: the game clears it
--- without a report. The Peril is followed without the talent too, so a change of talents never
--- counts the gap as one change.
+-- counts the same way, except that the bar may already show its restore. Peril cleared after Perils
+-- of the Warp is skipped: the game clears it without a report. The Peril is followed without the
+-- talent too, so a change of talents never counts the gap as one change.
 Pulses.update = function()
+    if not Pulses.enabled then
+        return
+    end
+
+    if num_waiting_uses > 0 then
+        local received_frame = _received_frame()
+
+        while num_waiting_uses > 0 and (not received_frame or waiting_frames[1] < received_frame) do
+            _apply_waiting_use()
+        end
+    end
+
+    _take_new_charges()
+
+    if Pulses.empowered_charges > 0 and num_waiting_uses == 0 then
+        local stacks = Pulses.buff_extension:current_stacks(Pulses.empowered_buff_name)
+
+        if Pulses.empowered_charges > stacks then
+            Pulses.empowered_charges = stacks
+        end
+    end
+
     local component = Pulses.warp_charge_component
 
-    if not Pulses.enabled or not component then
+    if not component then
         return
     end
 
@@ -434,13 +602,66 @@ Pulses.on_proc_active = function(buff_extension, index)
     _add_pulse(fraction, uses_stat_buffs, SOURCE_BLESSING)
 end
 
+--- Notes a use of the blitz for Psychic Leeching. When hosting it counts at once: the player's buffs
+-- run before the actions of a tick, so the game's count of the charges is the one this use finds. A
+-- client's use waits until the server has handled it. The Surge Staff's lightning sends no such events.
+-- string: event proc event name
+-- ?tab: params event parameters
+local function _on_blitz_event(event, params)
+    if event == PROC_EVENT_ACTION_DAMAGE_TARGET then
+        if not params or params.damage_type ~= DAMAGE_TYPE_SMITE then
+            return
+        end
+    elseif event == PROC_EVENT_SHOOT_PROJECTILE then
+        if not params or not Sources.is_blitz_projectile(params.projectile_template_name) then
+            return
+        end
+    elseif event ~= PROC_EVENT_CHAIN_LIGHTNING_START and event ~= PROC_EVENT_CHAIN_LIGHTNING_FINISH then
+        return
+    end
+
+    if not _received_frame() then
+        _add_blitz_pulse(event, _host_charges(), true)
+
+        return
+    end
+
+    if num_waiting_uses == MAX_WAITING_USES then
+        _apply_waiting_use()
+    end
+
+    -- the unit data counts a frame at its end, so this one is one more
+    num_waiting_uses = num_waiting_uses + 1
+    waiting_events[num_waiting_uses] = event
+    waiting_frames[num_waiting_uses] = Pulses.unit_data_extension:last_fixed_frame() + 1
+end
+
+-- A player's unit got a buff or another stack of one; on a client this is also how the server's buffs
+-- arrive. A new stack of the buff that shows the charges of Empowered Psionics is a new charge. It is
+-- only noted here, because `_apply_waiting_use` and `update` add it in the server's order. Reading the
+-- stacks each frame instead would miss one that comes in the frame another is removed.
+mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_add_buff", function(self, template)
+    if not Pulses.has_empowered_restore or self ~= Pulses.buff_extension or template.name ~= Pulses.empowered_buff_name then
+        return
+    end
+
+    Pulses.new_charges = Pulses.new_charges + 1
+end)
+
 --- Records what a buff event queued for the local player restores.
 -- A Peril change feeds Quietude. The report's `percentage_change` is the old Peril less the new,
--- the amount Quietude converts. Every report is noted for the frame's leftover in `update`;
--- reports while the unit re-simulates repeat changes counted the first time and restore nothing
--- more. A finished melee sweep may give Confident Strike's restore and spent ammunition Inspiring
--- Barrage's; both events come before the game applies the restore, and while the unit re-simulates they
--- were counted the first time.
+-- the amount Quietude converts, and it is noted for the frame's leftover in `update`. Reports while
+-- the unit re-simulates are skipped altogether: the game sets the Peril back first, so they only
+-- repeat changes that were counted the first time. A finished melee sweep may give Confident Strike's
+-- restore, spent ammunition Inspiring Barrage's and a blitz Psychic Leeching's; these events come
+-- before the game applies the restore, and while the unit re-simulates they were counted the first
+-- time.
+--
+-- When the enemy a Brain Burst is locked on dies during the charge, the action queues a warp kill
+-- itself, which gives Soulstealer's restore whoever killed it. No attack was made, so there is no
+-- attack report, and the event is the only kill without a damage profile. The action queues it once
+-- per lock and, on a client, possibly only while the unit re-simulates, so it counts then as well.
+-- By then a client's bar may already show the restore.
 -- tab: buff_extension buff extension the event was queued for
 -- string: event proc event name
 -- ?tab: params event parameters
@@ -450,7 +671,15 @@ Pulses.on_proc_event = function(buff_extension, event, params)
     end
 
     if event ~= PROC_EVENT_WARP_CHARGE_CHANGED then
+        if event == PROC_EVENT_HIT and Pulses.has_warp_kill_talent and params and not params.damage_profile and params.attack_result == ATTACK_RESULT_DIED and Sources.is_warp_damage_type(params.damage_type) then
+            _add_pulse(Sources.warp_kill_fraction, true, SOURCE_WARP_KILL, _received_frame() == nil)
+        end
+
         if not _is_resimulating() then
+            if Pulses.has_empowered_restore then
+                _on_blitz_event(event, params)
+            end
+
             _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
         end
 
@@ -463,11 +692,11 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    Pulses.reported_warp_change = Pulses.reported_warp_change - percentage_change
-
     if _is_resimulating() then
         return
     end
+
+    Pulses.reported_warp_change = Pulses.reported_warp_change - percentage_change
 
     _add_quietude_pulse(-percentage_change, SOURCE_WARP_GENERATION, SOURCE_VENT, true)
 end
@@ -475,9 +704,10 @@ end
 --- Records what one of the Psyker's own hits or kills restores.
 -- Melee kills add the base melee restore and warp kills Soulstealer's. Warp Expenditure restores
 -- on the first target of each melee attack, unless that hit is a weakspot kill, which starts the
--- regeneration instead; the reports carry no target index, so a melee hit opens an attack when
--- the last one opened at least `melee_attack_window` earlier. Profiles that never proc on hit are
--- skipped for both talents, as the game skips them. The arguments are those of
+-- regeneration instead. The reports carry no target index, so a hit starts a new swing when the
+-- last one started at least `melee_attack_window` earlier. Each hit of a weapon stuck in an enemy is
+-- an attack of its own, however fast they follow, and starts no swing. Profiles that never proc on
+-- hit are skipped for both talents, as the game skips them. The arguments are those of
 -- `AttackReportManager.add_attack_result`.
 -- ?tab: damage_profile damage profile of the attack
 -- param: attacked_unit unit that was hit
@@ -510,33 +740,61 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
     end
 
     if is_melee and Pulses.has_melee_hit_talent then
-        local now = _now()
+        local is_first_target = Sources.is_sticky_damage_profile(damage_profile)
 
-        if now >= Pulses.last_melee_attack_t + Sources.melee_attack_window then
-            Pulses.last_melee_attack_t = now
+        if not is_first_target then
+            local now = _now()
 
-            if not (died and hit_weakspot) then
-                _add_pulse(Sources.melee_hit_fraction, true, SOURCE_MELEE_HIT)
+            if now >= Pulses.last_melee_attack_t + Sources.melee_attack_window then
+                Pulses.last_melee_attack_t = now
+                is_first_target = true
             end
+        end
+
+        if is_first_target and not (died and hit_weakspot) then
+            _add_pulse(Sources.melee_hit_fraction, true, SOURCE_MELEE_HIT)
         end
     end
 end
 
---- Returns whether the Psyker stands in a Telekine Dome of their own: the dome's buff on the unit
--- names the Psyker who cast it.
--- treturn: bool
-local function _in_own_dome()
+--- Returns how much of the Telekine Domes the Psyker stands in is their own, from 0 to 1.
+-- Each dome gives the unit a buff of its own, and each of these restores every tick. Its owner unit
+-- is the dome; its owner player is the Psyker who cast it. The restores of two domes look alike, so
+-- when they overlap, each counts for the own share.
+-- treturn: number
+Pulses.own_dome_share = function()
     local buff_extension = Pulses.buff_extension
+    local buffs = buff_extension and buff_extension.buffs and buff_extension:buffs()
 
-    return buff_extension ~= nil and buff_extension.has_buff_using_buff_template_with_owner ~= nil and buff_extension:has_buff_using_buff_template_with_owner(Sources.sphere_buff_name, Pulses.unit)
+    if not buffs then
+        return 0
+    end
+
+    local sphere_buff_name = Sources.sphere_buff_name
+    local own, all = 0, 0
+
+    for i = 1, #buffs do
+        local instance = buffs[i]
+
+        if instance:template_name() == sphere_buff_name then
+            local context = instance:template_context()
+
+            all = all + 1
+
+            if context.owner_player ~= nil and context.owner_player == context.player then
+                own = own + 1
+            end
+        end
+    end
+
+    return own > 0 and own / all or 0
 end
 
 --- Records a replenish the game asked for on the local player's unit.
 -- Only the whitelisted Psyker reasons count, and none while the unit re-simulates. When hosting,
 -- Warp Expenditure's per-hit restore also arrives here under the regeneration's reason; it is
 -- told apart by its fraction and skipped, because the attack reports count it. The Telekine
--- Dome's regeneration counts only while the dome is the Psyker's own; a teammate's is support
--- received.
+-- Dome's regeneration counts only for the Psyker's own dome; a teammate's is support received.
 -- param: unit unit being replenished
 -- ?number: fixed_percentage restore as a fraction of maximum Toughness
 -- ?bool: ignore_stat_buffs true when the restore ignores Toughness stat buffs
@@ -550,8 +808,8 @@ Pulses.on_replenish_percentage = function(unit, fixed_percentage, ignore_stat_bu
         return
     end
 
-    if reason == Sources.sphere_capture_reason and not _in_own_dome() then
-        return
+    if reason == Sources.sphere_capture_reason then
+        fixed_percentage = fixed_percentage * Pulses.own_dome_share()
     end
 
     _add_pulse(fixed_percentage, not ignore_stat_buffs, reason, true)

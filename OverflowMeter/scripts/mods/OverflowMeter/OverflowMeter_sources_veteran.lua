@@ -60,6 +60,7 @@ local OUT_FOR_BLOOD_BUFF_NAME = "veteran_all_kills_replenish_bonus_toughness"
 local CONFIRMED_KILL_BUFF_NAME = "veteran_toughness_on_elite_kill"
 local EXHILARATING_BUFF_NAME = "veteran_ranged_weakspot_toughness_recovery"
 local CATCH_A_BREATH_BUFF_NAME = "veteran_toughness_regen_out_of_melee"
+local FIELD_IMPROVISATION_BUFF_NAME = "veteran_better_deployables"
 
 --- Executioner's Stance: the passive buff that carries its regeneration, the special rule that
 -- lengthens the stance and the one that refreshes it on highlighted Elite and Specialist kills.
@@ -234,6 +235,7 @@ return {
     confirmed_kill_talent_buff_name = CONFIRMED_KILL_BUFF_NAME,
     exhilarating_talent_buff_name = EXHILARATING_BUFF_NAME,
     catch_a_breath_talent_buff_name = CATCH_A_BREATH_BUFF_NAME,
+    field_improvisation_talent_buff_name = FIELD_IMPROVISATION_BUFF_NAME,
 
     stance_regen_rate = stance_regen_rate,
     stance_duration = stance_duration,

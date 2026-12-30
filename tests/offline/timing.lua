@@ -38,6 +38,8 @@ local function health(P)
     P.unit.ext.health_system = h
     P.health = h
 end
+--- The server tells the client that Data Sensor Protocol's buff activated.
+local function sensor_active(A) CLASS.PlayerUnitBuffExtension._set_proc_active_start_time(A.P.buff, 1, A.W.t, false) end
 
 for _, delay in ipairs({ 0.02, 0.05, 0.09, 0.14, 0.2, 0.24 }) do
     local A = world("cryptic", { max = 168, damage = 20, rules = OVERLOAD }, function(P) P.buff.stacks.cryptic_overload_keystone_stack = 20 end)
@@ -50,23 +52,26 @@ for _, delay in ipairs({ 0.02, 0.05, 0.09, 0.14, 0.2, 0.24 }) do
     A.frames(40, 0.01)
     check("Invigorating Overload " .. delay .. " s before a sample", near(A.Stats.overflowed - before, 13.6), A.Stats.overflowed - before)
 
-    A = world("cryptic", { max = 168, damage = 20 }, function(P) health(P) P.buff:add(F.buff_instance(SENSOR)) end)
+    A = world("cryptic", { max = 168, damage = 20 }, function(P) health(P) P.buff:add(F.buff_instance(SENSOR), 1) end)
     A.frames(100, 0.01)
     while A.hud._sample_timer < 0.24 do A.frames(1, 0.01) end
     A.frames(math.floor((0.25 - delay) / 0.01 + 0.5), 0.01)
     A.P.health.damage = 30
     A.P.toughness.damage = 0
+    sensor_active(A)
     before = A.Stats.overflowed
     A.frames(40, 0.01)
     check("Data Sensor Protocol " .. delay .. " s before a sample", near(A.Stats.overflowed - before, 22), A.Stats.overflowed - before)
 end
 
--- A hit that knocks down restores nothing; the health shows it before the character state does.
+-- A hit that knocks down restores nothing, also when a teammate's hit activates the buff at the same time;
+-- the health shows it before the character state does.
 do
-    local A = world("cryptic", { max = 168, damage = 20 }, function(P) health(P) P.buff:add(F.buff_instance(SENSOR)) end)
+    local A = world("cryptic", { max = 168, damage = 20 }, function(P) health(P) P.buff:add(F.buff_instance(SENSOR), 1) end)
     A.frames(100, 0.01)
     local before = A.Stats.overflowed
     A.P.health.damage = 200
+    sensor_active(A)
     A.frames(1, 0.01)
     A.P.components.character_state.state_name = "knocked_down"
     A.frames(40, 0.01)

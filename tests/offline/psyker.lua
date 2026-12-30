@@ -218,6 +218,8 @@ step(1)
 check("reports that cancel within a frame both count: 8 + 8", near(Stats.overflowed - o, 16), Stats.overflowed - o)
 
 o = Stats.overflowed
+-- the game sets the Peril back before it runs the frames again
+warp_charge.current_percentage = warp_charge.current_percentage + 0.1
 P.unit.ext.unit_data_system.is_resimulating = true
 peril_report(-0.1)
 P.unit.ext.unit_data_system.is_resimulating = false
@@ -280,13 +282,25 @@ essence_stacks = 0
 step(1)
 
 -- ---------------------------------------------------------------------------- Telekine Dome
-local own_dome = F.buff_instance("psyker_boost_allies_in_sphere_buff", nil, { owner = unit })
+-- the buff's owner unit is the dome, as in the game; its owner player is the Psyker who cast it
+local function dome_buff(caster)
+    local instance = F.buff_instance("psyker_boost_allies_in_sphere_buff", nil, { owner = { name = "force_field" } })
+    local context = instance:template_context()
+
+    context.player, context.owner_player = W.player, caster
+
+    return instance
+end
+
+local own_dome = dome_buff(W.player)
 P.buff:add(own_dome)
 o = counted()
 Toughness.replenish_percentage(unit, 0.01, false, "psyker_sphere")
 check("a tick in the Psyker's own dome counts", near(counted() - o, 1), counted() - o)
+local truth_hook = W.deferred["PlayerUnitToughnessExtension._handle_procs"]
+truth_hook.handler({ _unit = unit, _buff_extension = P.buff }, 1, 0, "psyker_sphere")
 P.buff:remove(own_dome)
-P.buff:add(F.buff_instance("psyker_boost_allies_in_sphere_buff", nil, { owner = P.ally1 }))
+P.buff:add(dome_buff({}))
 o = counted()
 Toughness.replenish_percentage(unit, 0.01, false, "psyker_sphere")
 check("a teammate's dome is support received", near(counted() - o, 0), counted() - o)
@@ -301,12 +315,9 @@ check("multi-hit blessing: 15", near(counted() - o, 15), counted() - o)
 step(1)
 
 -- ---------------------------------------------------------------------------- solo comparison labels
-local truth_hook = W.deferred["PlayerUnitToughnessExtension._handle_procs"]
 truth_hook.handler({ _unit = unit }, 2.5, 0, "psyker_melee_toughness")
 truth_hook.handler({ _unit = unit }, 7.5, 0, "talent_toughness_2")
 truth_hook.handler({ _unit = unit }, 6, 0, "talent_toughness_1")
-truth_hook.handler({ _unit = unit, _buff_extension = P.buff }, 1, 0, "psyker_sphere")
-P.buff:add(own_dome)
 truth_hook.handler({ _unit = unit, _buff_extension = P.buff }, 1, 0, "psyker_sphere")
 mod.on_game_state_changed("exit", "StateGameplay")
 local text = table.concat(W.infos, "\n")
@@ -316,7 +327,8 @@ check("Essence Harvest compared under its reason", text:find("truth reason=talen
 check("Disrupt Destiny still under <nil>", text:find("<nil> part: mod source=continuous_model events=4 wanted=10.0", 1, true) ~= nil)
 check("Quietude reports labelled", text:find("mod-only source=toughness_on_warp_generation", 1, true) ~= nil and text:find("mod-only source=toughness_on_vent", 1, true) ~= nil)
 check("unreported Peril changes shown as parts", text:find("toughness_on_warp_generation part: mod source=warp_generation_residual", 1, true) ~= nil and text:find("toughness_on_vent part: mod source=vent_residual", 1, true) ~= nil)
-check("own dome compared apart from a teammate's", text:find("truth reason=psyker_sphere_own calls=1 wanted=1.0 recovered=0.0 overflowed=1.0 | mod events=1 wanted=1.0 overflowed=1.0", 1, true) ~= nil and text:find("truth reason=psyker_sphere calls=1 wanted=1.0 recovered=0.0 overflowed=1.0 (ally) | mod -", 1, true) ~= nil, text)
+check("own dome compared under its own key", text:find("truth reason=psyker_sphere_own calls=1 wanted=1.0 recovered=0.0 overflowed=1.0 | mod events=1 wanted=1.0 overflowed=1.0", 1, true) ~= nil, text)
+check("a teammate's dome is ally support", text:find("truth reason=psyker_sphere calls=1 wanted=1.0 recovered=0.0 overflowed=1.0 (ally) | mod -", 1, true) ~= nil, text)
 check("warp profile list logged once", text:find("[OFM] warp profiles: ok=true count=7 close_explosion,far_explosion,force_staff_ball,psyker_throwing_knives,skip_warp,sword_special,warpfire", 1, true) ~= nil and select(2, text:gsub("warp profiles:", "")) == 1)
 check("no warnings", #W.warnings == 0, table.concat(W.warnings, "; "))
 

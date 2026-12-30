@@ -1,12 +1,17 @@
 --- Zealot pulse tracking: the replenishes the Toughness bar cannot show, for the mission statistics.
 -- The HUD element measures what fills the replicated bar, which misses the part clamped at the
 -- cap and everything that lands at full. This module infers that part from client-side events:
--- kills in local attack reports (melee kills and heavy-attack kills), weapon blessing and dodge
--- procs, Confident Strike's chained hits, Chastise the Wicked's dash, and the Zealot buffs whose
--- replenish also runs on the client (Shroudfield, the in-melee regeneration, Momentum and Fanatic
--- Rage at maximum stacks). It also
--- models the elite-kill regeneration while its buff runs, because its replenish carries no reason
--- to capture. Restores the game refuses (knocked down, standing in fire or gas) are not counted.
+-- kills in local attack reports (melee kills, heavy-attack kills and Got Your Back), weapon blessing and
+-- dodge procs, Confident Strike's chained hits, Chastise the Wicked's dash, the player's own Chorus of
+-- Spiritual Fortitude, and the Zealot buffs whose replenish also runs on the client (Shroudfield, the
+-- in-melee regeneration, Momentum and Fanatic Rage at maximum stacks). It also models the elite-kill
+-- regeneration while its buff runs and The Voice of Terra while the player shoots, because their
+-- replenishes carry no reason to capture. Restores the game refuses (knocked down, standing in fire or
+-- gas) are not counted.
+--
+-- The talents are counted the same way when hosting and as a client, with one exception: Stalwart's burst on
+-- reaching maximum Fanatic Rage. When hosting, the game's own call for it is seen. A client never makes that
+-- call, so there the burst is counted when the server's buff arrives.
 --
 -- The HUD element drains `pending_excess`, the clamped excess of every restore in Toughness
 -- points, each sample. The Zealot shares nothing, so the burst queues of the sharing archetypes
@@ -16,16 +21,16 @@
 -- `OverflowMeter_headroom.lua` works out. What the weapon blessings restore comes from
 -- `OverflowMeter_blessings.lua`.
 --
--- After a misprediction the client re-simulates the local unit's last frames, running its buffs
--- and character states again. Replenish requests, sweeps and lunges seen while the unit
--- re-simulates were already counted the first time, so they are ignored.
+-- After a misprediction the client re-simulates the local unit's last frames, running its buffs,
+-- actions and character states again. Replenish requests, sweeps, lunges and Chorus's frames seen while the
+-- unit re-simulates were already counted the first time, so they are ignored.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses_zealot`.
 -- `on_proc_active`, `on_proc_event`, `on_attack_result` and `on_replenish_percentage` are called
--- from the shared hooks in `OverflowMeter.lua`; the lunge hook is registered here, because no other module needs
--- it yet (once another archetype's lunge is tracked it has to move to the shared hooks, since DMF
--- keeps only one hook per mod and method). `set_context` enables it for the local player's unit,
--- and it ignores every event while disabled.
+-- from the shared hooks in `OverflowMeter.lua`; the hooks for the lunge, Chorus and a new buff are
+-- registered here, because no other module needs them yet (once another archetype needs one, such as for its
+-- own lunge, it has to move to the shared hooks, since DMF keeps only one hook per mod and method).
+-- `set_context` enables it for the local player's unit, and it ignores every event while disabled.
 -- module: OverflowMeter_pulses_zealot
 -- alias: Pulses
 -- author: LucLeto
@@ -39,36 +44,47 @@ local Blessings = mod._blessings
 
 local ScriptUnit = ScriptUnit
 local Managers = Managers
+local pcall = pcall
 local type = type
 
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
 local MELEE_ATTACK_STRENGTH_HEAVY = "heavy"
+--- Field of an enemy's game object that holds the game object id of its target.
+local TARGET_UNIT_FIELD = "target_unit_id"
 
 --- Labels of the counted sources: the game's replenish reason where the source has one, which
 -- lets the TEMPORARY solo-play comparison set each source against the game's own figure.
 local SOURCE_MELEE_KILL = "melee_kill"
 local SOURCE_HEAVY_KILL = "zealot_heavy_kill"
+local SOURCE_ALLY_TARGET_KILL = "zealot_melee_kills_restore_toughness_to_target"
 local SOURCE_CHASTISE = "lunging"
+local SOURCE_CHORUS = "zealot_channel"
+local SOURCE_FANATIC_RAGE = "fanatic_rage"
 local SOURCE_BLESSING = "blessing"
 --- Timer value for "never happened", so the first event is never de-duplicated.
 local NEVER = -math.huge
 
 --- Pulse state.
--- Besides the queue and the local Zealot's unit, extensions, the components that tell whether a
--- replenish is refused, and the talent flag, it holds when the last counted Shroudfield restore and
--- Chastise dash happened.
+-- Besides the queue, the local Zealot's unit and extensions, whether this machine is the server, the
+-- components that tell whether a replenish is refused and whether the player shoots, and the talent flags,
+-- it holds when the last counted Shroudfield restore and Chastise dash happened.
 local Pulses = {
     enabled = false,
     pending_excess = 0,
     unit = nil,
+    is_host = false,
     buff_extension = nil,
     toughness_extension = nil,
     unit_data_extension = nil,
     character_state_component = nil,
     assisted_state_input_component = nil,
     inventory_component = nil,
+    shooting_status_component = nil,
     has_heavy_kill_talent = false,
+    has_ally_target_talent = false,
+    has_shooting_talent = false,
+    has_fanatic_rage_burst = false,
     last_stealth_t = NEVER,
     last_lunge_t = NEVER
 }
@@ -91,8 +107,16 @@ local function _has_talent_buff(talent_extension, buff_template_name)
     return tier ~= nil and tier ~= 0
 end
 
+--- Returns whether the build has a talent special rule.
+-- ?tab: talent_extension local player's talent extension
+-- string: rule_name special rule name
+-- treturn: bool
+local function _has_special_rule(talent_extension, rule_name)
+    return talent_extension ~= nil and talent_extension.has_special_rule ~= nil and talent_extension:has_special_rule(rule_name) and true or false
+end
+
 --- Enables the module for the local player's unit and caches its extensions, components and
--- talent flag. The HUD element calls it again every second while supported, so the timers only
+-- talent flags. The HUD element calls it again every second while supported, so the timers only
 -- restart when the module was disabled or the unit changed.
 -- param: unit local player unit
 -- tab: buff_extension its buff extension
@@ -103,6 +127,7 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
 
     Pulses.enabled = true
     Pulses.unit = unit
+    Pulses.is_host = buff_extension._is_server and true or false
     Pulses.buff_extension = buff_extension
     Pulses.toughness_extension = toughness_extension
 
@@ -113,7 +138,11 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Pulses.character_state_component = can_read and unit_data_extension:read_component("character_state")
     Pulses.assisted_state_input_component = can_read and unit_data_extension:read_component("assisted_state_input")
     Pulses.inventory_component = can_read and unit_data_extension:read_component("inventory")
+    Pulses.shooting_status_component = can_read and unit_data_extension:read_component("shooting_status")
     Pulses.has_heavy_kill_talent = _has_talent_buff(talent_extension, Sources.heavy_kill_talent_buff_name)
+    Pulses.has_ally_target_talent = _has_talent_buff(talent_extension, Sources.ally_target_kill_buff_name)
+    Pulses.has_shooting_talent = _has_talent_buff(talent_extension, Sources.shooting_regen_buff_name)
+    Pulses.has_fanatic_rage_burst = _has_special_rule(talent_extension, Sources.fanatic_rage_toughness_rule)
 
     if not same_unit then
         Blessings.reset()
@@ -126,7 +155,7 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Blessings.refresh(buff_extension, Sources, unit_data_extension)
 end
 
---- Disables the module and clears the queue, every cached reference, the talent flag and the timers.
+--- Disables the module and clears the queue, every cached reference, the talent flags and the timers.
 Pulses.disable = function()
     Blessings.reset()
     Headroom.stop()
@@ -134,13 +163,18 @@ Pulses.disable = function()
     Pulses.enabled = false
     Pulses.pending_excess = 0
     Pulses.unit = nil
+    Pulses.is_host = false
     Pulses.buff_extension = nil
     Pulses.toughness_extension = nil
     Pulses.unit_data_extension = nil
     Pulses.character_state_component = nil
     Pulses.assisted_state_input_component = nil
     Pulses.inventory_component = nil
+    Pulses.shooting_status_component = nil
     Pulses.has_heavy_kill_talent = false
+    Pulses.has_ally_target_talent = false
+    Pulses.has_shooting_talent = false
+    Pulses.has_fanatic_rage_burst = false
     Pulses.last_stealth_t = NEVER
     Pulses.last_lunge_t = NEVER
 end
@@ -283,11 +317,22 @@ local function _is_resimulating()
     return unit_data_extension and unit_data_extension.is_resimulating or false
 end
 
+--- Returns whether The Voice of Terra restores: while the player shoots and shortly after.
+-- The rule is the one of the talent's own update function. The weapon in hand does not matter: throwing
+-- knives count as shots too, and a weapon swap does not end it early.
+-- treturn: bool
+local function _is_shooting()
+    local shooting_status_component = Pulses.shooting_status_component
+
+    return shooting_status_component and (shooting_status_component.shooting or _now() <= shooting_status_component.shooting_end_time + Sources.shooting_regen_linger) or false
+end
+
 --- Returns the rate of the continuous sources currently running.
--- Only the elite-kill regeneration is modelled, from its buff: an Elite kill adds or refreshes it,
--- the server syncs it to the client, and its update function restores while it runs, unless the
--- game refuses the replenish. The HUD element uses the rate only at full Toughness, where the bar
--- cannot show it.
+-- Two are modelled, because the server restores them without a reason: the elite-kill regeneration
+-- from its buff (an Elite kill adds or refreshes it, the server syncs it to the client, and its update
+-- function restores while it runs), and The Voice of Terra from the shooting state, which the client
+-- predicts itself. Neither counts while the game refuses the replenish. The HUD element uses the rate only
+-- at full Toughness, where the bar cannot show it.
 -- treturn: number fraction of maximum Toughness per second, before stat buffs
 Pulses.active_continuous_fraction = function()
     local buff_extension = Pulses.buff_extension
@@ -296,11 +341,17 @@ Pulses.active_continuous_fraction = function()
         return 0
     end
 
-    if buff_extension:current_stacks(Sources.elite_kill_regen_buff_name) > 0 and not _is_blocked(nil) then
-        return Sources.elite_kill_regen_rate
+    local rate = 0
+
+    if buff_extension:current_stacks(Sources.elite_kill_regen_buff_name) > 0 then
+        rate = Sources.elite_kill_regen_rate
     end
 
-    return 0
+    if Pulses.has_shooting_talent and _is_shooting() then
+        rate = rate + Sources.shooting_regen_rate
+    end
+
+    return rate > 0 and not _is_blocked(nil) and rate or 0
 end
 
 -- ----------------------------------------------------------------------------
@@ -359,8 +410,32 @@ Pulses.on_proc_event = function(buff_extension, event, params)
     _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
 end
 
+--- Returns whether an enemy's target was somebody other than the Zealot when it died.
+-- The server writes an enemy's target into the enemy's game object with every change, and its death does
+-- not clear it. The kill is reported in the server frame in which it happens, before the enemy's game object
+-- is taken away. A client finds the enemy of the report by that object, so while it has the enemy it can
+-- read the target. When a full send queue delays the report the enemy may be gone; that kill is left out.
+-- param: attacked_unit enemy unit, nil when the server no longer had it when it sent the report
+-- treturn: bool
+local function _targeted_someone_else(attacked_unit)
+    local state_managers = Managers.state
+    local unit_spawner = state_managers and state_managers.unit_spawner
+    local game_session_manager = state_managers and state_managers.game_session
+    local game_object_id = attacked_unit and unit_spawner and unit_spawner:game_object_id(attacked_unit)
+    local game_session = game_object_id and game_session_manager and game_session_manager:game_session()
+
+    if not game_session or not GameSession.has_game_object_field(game_session, game_object_id, TARGET_UNIT_FIELD) then
+        return false
+    end
+
+    local target_unit = unit_spawner:unit(GameSession.game_object_field(game_session, game_object_id, TARGET_UNIT_FIELD))
+
+    return target_unit ~= nil and target_unit ~= Pulses.unit
+end
+
 --- Records what one of the Zealot's own kills restores.
--- Melee kills add the base melee restore and heavy-attack kills the heavy-kill talent's restore.
+-- Melee kills add the base melee restore, and Got Your Back's own part when the enemy was after somebody
+-- else. Heavy-attack kills add the heavy-kill talent's restore.
 -- The arguments are those of `AttackReportManager.add_attack_result`.
 -- ?tab: damage_profile damage profile of the attack
 -- param: attacked_unit unit that was hit
@@ -380,6 +455,10 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
 
     if Pulses.has_heavy_kill_talent and damage_profile and damage_profile.melee_attack_strength == MELEE_ATTACK_STRENGTH_HEAVY then
         _add_pulse(Sources.heavy_kill_fraction, true, SOURCE_HEAVY_KILL)
+    end
+
+    if Pulses.has_ally_target_talent and attack_type == ATTACK_TYPE_MELEE and _targeted_someone_else(attacked_unit) then
+        _add_pulse(Sources.ally_target_kill_fraction, true, SOURCE_ALLY_TARGET_KILL)
     end
 end
 
@@ -441,6 +520,46 @@ mod:hook_safe("PlayerCharacterStateLunging", "on_enter", function(self, unit, dt
     Pulses.last_lunge_t = now
 
     _add_pulse(restore_toughness, false, SOURCE_CHASTISE)
+end)
+
+--- Records what one frame of the player's own Chorus of Spiritual Fortitude restores.
+-- The action restores a little every frame, more in its first one, and a larger part with every tick. The
+-- order is the game's. A tick also raises maximum Toughness, but only after its restore.
+-- tab: action the `ActionZealotChannel` instance, before it runs the frame
+-- number: dt fixed frame time
+-- number: t fixed gameplay time
+local function _add_chorus_frame(action, dt, t)
+    _add_pulse(action._num_ticks == 0 and Sources.chorus_rate * Sources.chorus_first_frame_factor * dt or Sources.chorus_rate * dt, true, SOURCE_CHORUS, true)
+
+    if t >= action._next_tick_t then
+        _add_pulse(Sources.chorus_tick_fraction, true, SOURCE_CHORUS, true)
+    end
+end
+
+-- A frame of Chorus of Spiritual Fortitude. Only the server restores, but the client runs the same action
+-- with the same ticks, so both count from here and the replenish hook leaves the reason alone. That
+-- way another Zealot's Chorus is never taken for the player's own, not even by a host while both sing. The
+-- frame is counted before the original runs, because a host restores and raises maximum Toughness in it.
+-- The counting is protected, so an error in it can never stop the ability.
+mod:hook("ActionZealotChannel", "fixed_update", function(func, self, dt, t, time_in_action, frame)
+    if Pulses.enabled and self._player_unit == Pulses.unit and not _is_resimulating() then
+        pcall(_add_chorus_frame, self, dt, t)
+    end
+
+    return func(self, dt, t, time_in_action, frame)
+end)
+
+-- A new buff on a player. Reaching maximum Fanatic Rage gives Stalwart's burst and then this buff, unless it
+-- was up already. Further kills only renew the buff and do not come here. The server sends the buff after the
+-- restore. When hosting, the replenish hook has already seen the burst.
+mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_on_add_buff", function(self, buff_instance)
+    if not Pulses.has_fanatic_rage_burst or Pulses.is_host or self ~= Pulses.buff_extension then
+        return
+    end
+
+    if buff_instance:template_name() == Sources.fanatic_rage_buff_name then
+        _add_pulse(Sources.fanatic_rage_burst_fraction, true, SOURCE_FANATIC_RAGE)
+    end
 end)
 
 return Pulses

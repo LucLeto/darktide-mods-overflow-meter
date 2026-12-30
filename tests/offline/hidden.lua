@@ -142,7 +142,7 @@ visible = true
 run(0.5, 1 / 60)
 check("hidden bar gains counted", near(Stats.replenished - r_before, 25), Stats.replenished - r_before)
 
--- A frame in which maximum Toughness changed is skipped.
+-- A frame in which maximum Toughness rose counts, one in which it fell is skipped.
 r_before = Stats.replenished
 frame(1 / 60, function ()
     toughness.max = 175
@@ -150,10 +150,14 @@ frame(1 / 60, function ()
 end)
 frame(1 / 60, set_damage(5))
 run(0.5, 1 / 60)
-check("cap change skipped, later gain counted", near(Stats.replenished - r_before, 5), Stats.replenished - r_before)
+check("gains under a raised cap counted", near(Stats.replenished - r_before, 25), Stats.replenished - r_before)
+toughness.damage = 40
+run(0.5, 1 / 60)
+r_before = Stats.replenished
 toughness.max = 100
 toughness.damage = 0
 run(0.5, 1 / 60)
+check("a lowered cap is skipped", near(Stats.replenished - r_before, 0), Stats.replenished - r_before)
 
 -- ------------------------------------------------------------ when nothing may run hidden
 P.buff:add(F.buff_instance("cryptic_toughness_per_charge"))

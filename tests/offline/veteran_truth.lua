@@ -33,6 +33,7 @@ local P = F.make_player(W, "veteran", {
 })
 local unit = P.unit
 P.components.talent_resource.current_resource = 2
+P.components.inventory = { wielded_slot = "slot_primary" }
 P.buff:add(F.buff_instance("weapon_trait_bespoke_stubrevolver_p1_toughness_on_elite_kills", { toughness_fixed_percentage = 0.05 }), 61)
 
 mod.on_game_state_changed("enter", "StateGameplay")
@@ -59,11 +60,7 @@ report(F.enemy({ elite = true }), "died", "ranged")
 local target = F.enemy({})
 CLASS.SmartTagSystem._create_tag_locally({}, 1, "enemy_over_here_veteran", unit, target)
 report(target, "died", "ranged")
-CLASS.ActionUnwield.start({
-    _player_unit = unit,
-    _action_unwield_component = { slot_to_wield = "slot_secondary" },
-    _visual_loadout_extension = { weapon_template_from_slot = function () return { keywords = { "ranged" } } end }
-}, {}, W.t)
+CLASS.PlayerUnitBuffExtension.add_proc_event(P.buff, "on_wield_ranged", { previously_wielded_slot = "slot_primary" })
 CLASS.ActionVeteranCombatAbility.start({ _player_unit = unit, _ability_template_tweak_data = { class_tag = "squad_leader" }, _inventory_component = { wielded_slot = "slot_primary" } }, {}, W.t)
 step(1)
 

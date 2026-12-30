@@ -4,8 +4,9 @@
 -- element measures every replenish from the Toughness bar itself, so this module serves the part
 -- the bar cannot show: what is clamped at the cap or lands at full. It exports the fractions,
 -- buff names, reason strings and timings of every discrete and continuous source
--- `OverflowMeter_pulses_psyker.lua` reconstructs on the client, and tells warp attacks apart for
--- Soulstealer.
+-- `OverflowMeter_pulses_psyker.lua` reconstructs on the client. From the game's weapon, projectile
+-- and explosion templates it also tells warp attacks apart for Soulstealer, and the hits of a
+-- weapon stuck in an enemy for Warp Expenditure.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._sources_psyker` (and as
 -- `psyker` in `mod._sources_by_archetype`).
@@ -18,6 +19,7 @@ local DamageProfileTemplates = require("scripts/settings/damage/damage_profile_t
 local DamageSettings = require("scripts/settings/damage/damage_settings")
 local ExplosionTemplates = require("scripts/settings/damage/explosion_templates")
 local ProjectileTemplates = require("scripts/settings/projectile/projectile_templates")
+local SpecialRulesSettings = require("scripts/settings/ability/special_rules_settings")
 local TalentSettings = require("scripts/settings/talent/talent_settings")
 local WeaponTemplates = require("scripts/settings/equipment/weapon_templates/weapon_templates")
 
@@ -35,6 +37,8 @@ local type = type
 
 local psyker_settings = TalentSettings.psyker or {}
 local psyker_settings_2 = TalentSettings.psyker_2 or {}
+local psyker_settings_3 = TalentSettings.psyker_3 or {}
+local special_rules = SpecialRulesSettings.special_rules or {}
 
 --- Talent tuning read from the game's talent, buff and toughness settings.
 -- The melee-kill base is the archetype toughness template's. Soulstealer is
@@ -42,7 +46,10 @@ local psyker_settings_2 = TalentSettings.psyker_2 or {}
 -- Expenditure's per-hit restore `psyker.melee_toughness`. Disrupt Destiny's marked-kill restore is
 -- the passive buff template's `toughness_percentage`, spread over the 2.5 s the bonus buff's
 -- update function hard-codes. Essence Harvest restores `psyker_2.toughness_1.percent_toughness`
--- per second. Every value falls back to its 1.13 number when a path is missing.
+-- per second. Psychic Leeching restores `psyker_3.spec_passive_1.toughness_for_allies`, to the
+-- Psyker too; Empowered Psionics holds `psyker_3.passive_1.max_stacks` charges, or
+-- `psyker_3.offensive_2.max_stacks_talent` with Charged Up. Every value falls back to its 1.14
+-- number when a path is missing.
 local psyker_toughness_template = ArchetypeToughnessTemplates.psyker
 local psyker_recovery_percentages = psyker_toughness_template and psyker_toughness_template.recovery_percentages
 local melee_kill_base_fraction = psyker_recovery_percentages and psyker_recovery_percentages.melee_kill or 0.05
@@ -63,6 +70,15 @@ local marked_kill_total = marked_enemies_template and marked_enemies_template.to
 local essence_harvest_settings = psyker_settings_2.toughness_1
 local essence_harvest_rate = essence_harvest_settings and essence_harvest_settings.percent_toughness or 0.06
 
+local empowered_restore_settings = psyker_settings_3.spec_passive_1
+local empowered_restore_fraction = empowered_restore_settings and empowered_restore_settings.toughness_for_allies or 0.2
+
+local empowered_settings = psyker_settings_3.passive_1
+local empowered_max_charges = empowered_settings and empowered_settings.max_stacks or 1
+
+local empowered_increased_settings = psyker_settings_3.offensive_2
+local empowered_increased_max_charges = empowered_increased_settings and empowered_increased_settings.max_stacks_talent or 3
+
 --- Talent buff templates; a buff template tier above 0 means the build has the talent. Quietude
 -- grants both Peril buffs.
 local WARP_KILL_BUFF_NAME = "psyker_toughness_on_warp_kill"
@@ -76,12 +92,24 @@ local VENT_BUFF_NAME = "psyker_toughness_on_vent"
 local MARKED_KILL_BONUS_BUFF_NAME = "psyker_marked_enemies_passive_bonus"
 local ESSENCE_HARVEST_BUFF_NAME = "psyker_souls_replenish_toughness_stacking_buff"
 
+--- Psychic Leeching's special rule, Charged Up's, and the buffs that show the charges of Empowered
+-- Psionics, synced to the client: the second one replaces the first with Charged Up. The charges
+-- themselves are in the talent's own buff, on the server only.
+local EMPOWERED_RESTORE_RULE = special_rules.psyker_empowered_grenades_toughness_on_attack or "psyker_empowered_grenades_toughness_on_attack"
+local EMPOWERED_INCREASED_RULE = special_rules.psyker_empowered_grenades_increased_max_stacks or "psyker_empowered_grenades_increased_max_stacks"
+local EMPOWERED_BUFF_NAME = "psyker_empowered_grenades_passive_visual_buff"
+local EMPOWERED_INCREASED_BUFF_NAME = "psyker_empowered_grenades_passive_visual_buff_increased"
+local EMPOWERED_PASSIVE_BUFF_NAMES = {
+    psyker_empowered_grenades_passive = true,
+    psyker_empowered_grenades_passive_improved = true
+}
+
 --- Replenish reasons of the Psyker buffs whose `update_func` also runs on the client: Mettle and
 -- Souldrinker (`psyker_crits_regen_toughness_movement_speed`, shared by both), Scrier's Gaze
 -- (`overcharge_stance`), Warp Expenditure's weakspot-kill regeneration (`psyker_melee_toughness`)
--- and the Telekine Dome's (`psyker_sphere`, counted only in the Psyker's own dome). Calls without
--- a reason are never captured, because the weapon blessings and Disrupt Destiny use none and are
--- counted by other means.
+-- and the Telekine Dome's (`psyker_sphere`, counted only for the Psyker's own dome). Calls without
+-- a reason are never captured, because the weapon blessings, Disrupt Destiny and Psychic Leeching
+-- use none and are counted by other means.
 local REPLENISH_CAPTURE_REASONS = {
     psyker_crits_regen_toughness_movement_speed = true,
     overcharge_stance = true,
@@ -89,8 +117,8 @@ local REPLENISH_CAPTURE_REASONS = {
     psyker_sphere = true
 }
 
---- The Telekine Dome's reason and the buff it gives everyone inside, which names the Psyker who
--- cast the dome as its owner.
+--- The Telekine Dome's reason and the buff it gives everyone inside. The buff's owner unit is the
+-- dome itself; its owner player is the Psyker who cast it.
 local SPHERE_CAPTURE_REASON = "psyker_sphere"
 local SPHERE_BUFF_NAME = "psyker_boost_allies_in_sphere_buff"
 
@@ -160,13 +188,39 @@ local CONTINUOUS_FIRE_TEMPLATES = {
 }
 
 -- ----------------------------------------------------------------------------
--- Warp attacks
+-- Attacks by damage profile
 -- ----------------------------------------------------------------------------
 
 local warp_damage_types = DamageSettings.warp_damage_types or {}
 
---- Damage profiles by whether they hit as a warp attack, built on first use; nil until then.
+--- Profile keys without a damage type key of their own: a stuck weapon deals its last hit, and the
+-- push when the player dodges out, with the `damage_type` of its other hits (`ActionSweep`).
+local STICKY_TYPE_KEYS = {
+    last_damage_profile = "damage_type",
+    dodge_damage_profile = "damage_type"
+}
+
+--- Keys a sweep action keeps its stuck-weapon settings under, and those of the profiles in them.
+local STICKY_SETTINGS_KEYS = {
+    hit_stickyness_settings = true,
+    hit_stickyness_settings_special_active = true
+}
+local STICKY_PROFILE_KEYS = {
+    "damage_profile",
+    "last_damage_profile",
+    "dodge_damage_profile"
+}
+
+--- Keys a flame weapon's `fire_configuration` keeps its flames under, next to their `damage_type`.
+local FLAME_KEYS = {
+    flamer_gas_template = true,
+    flamer_gas_template_special = true
+}
+
+--- Damage profiles by whether they hit as a warp attack, and the set of those only a weapon stuck in
+-- an enemy hits with. Built on first use; nil until then.
 local warp_profiles = nil
+local sticky_profiles = nil
 
 --- Notes one pairing of a damage profile with a damage type. A profile counts as warp only while
 -- every pairing found is a warp type.
@@ -181,15 +235,50 @@ local function _note_pairing(lookup, profile, damage_type)
     end
 end
 
+--- Notes the profile of a flame weapon's direct hits with the damage type of its fire configuration.
+-- tab: lookup warp flag by profile
+-- tab: flame flamer gas template
+-- string: damage_type damage type beside it
+local function _note_flame(lookup, flame, damage_type)
+    local damage = rawget(flame, "damage")
+    local impact = damage and damage.impact
+    local profile = impact and impact.damage_profile
+
+    if profile and type(damage_type) == "string" then
+        _note_pairing(lookup, profile, damage_type)
+    end
+end
+
+--- Notes the profiles of the hits a weapon deals while stuck in an enemy.
+-- tab: sticky set of these profiles
+-- tab: settings a sweep action's stuck-weapon settings
+local function _note_sticky(sticky, settings)
+    local damage = rawget(settings, "damage")
+
+    if type(damage) ~= "table" then
+        return
+    end
+
+    for i = 1, #STICKY_PROFILE_KEYS do
+        local profile = damage[STICKY_PROFILE_KEYS[i]]
+
+        if profile then
+            sticky[profile] = true
+        end
+    end
+end
+
 --- Walks a settings table and notes every damage profile next to its damage type. The type sits
 -- beside the profile under the matching key: `damage_profile` with `damage_type`,
 -- `close_damage_profile` with `close_damage_type`, `damage_profile_special_active` with
--- `damage_type_special_active` and so on. Profiles themselves are not entered.
+-- `damage_type_special_active` and so on. The exceptions are `STICKY_TYPE_KEYS` and the flames
+-- (`FLAME_KEYS`). Profiles themselves are not entered.
 -- tab: lookup warp flag by profile
+-- tab: sticky set of the profiles of stuck weapons
 -- tab: profiles set of every damage profile
 -- tab: tbl table to walk
 -- tab: visited tables walked already
-local function _collect_pairings(lookup, profiles, tbl, visited)
+local function _collect_pairings(lookup, sticky, profiles, tbl, visited)
     if visited[tbl] then
         return
     end
@@ -200,24 +289,31 @@ local function _collect_pairings(lookup, profiles, tbl, visited)
         if type(value) == "table" then
             if profiles[value] then
                 if type(key) == "string" then
-                    local damage_type = rawget(tbl, (string_gsub(key, "damage_profile", "damage_type")))
+                    local damage_type = rawget(tbl, STICKY_TYPE_KEYS[key] or (string_gsub(key, "damage_profile", "damage_type")))
 
                     if type(damage_type) == "string" then
                         _note_pairing(lookup, value, damage_type)
                     end
                 end
             else
-                _collect_pairings(lookup, profiles, value, visited)
+                if FLAME_KEYS[key] then
+                    _note_flame(lookup, value, rawget(tbl, "damage_type"))
+                elseif STICKY_SETTINGS_KEYS[key] then
+                    _note_sticky(sticky, value)
+                end
+
+                _collect_pairings(lookup, sticky, profiles, value, visited)
             end
         end
     end
 end
 
---- Builds the warp flag of every damage profile from the weapon, projectile and explosion
--- templates. A profile no template pairs with a type uses its own `damage_type`, as the
--- Soulblaze burn and Assail do.
+--- Builds the warp flag of every damage profile and the set of stuck-weapon profiles from the
+-- weapon, projectile and explosion templates. A profile no template pairs with a type uses its own
+-- `damage_type`, as the Soulblaze burn and Assail do.
 -- treturn: tab warp flag by profile
-local function _build_warp_profiles()
+-- treturn: tab set of the profiles of stuck weapons
+local function _build_profiles()
     local profiles = {}
 
     for _, profile in pairs(DamageProfileTemplates) do
@@ -227,11 +323,12 @@ local function _build_warp_profiles()
     end
 
     local lookup = {}
+    local sticky = {}
     local visited = {}
 
-    _collect_pairings(lookup, profiles, WeaponTemplates, visited)
-    _collect_pairings(lookup, profiles, ProjectileTemplates, visited)
-    _collect_pairings(lookup, profiles, ExplosionTemplates, visited)
+    _collect_pairings(lookup, sticky, profiles, WeaponTemplates, visited)
+    _collect_pairings(lookup, sticky, profiles, ProjectileTemplates, visited)
+    _collect_pairings(lookup, sticky, profiles, ExplosionTemplates, visited)
 
     for profile in pairs(profiles) do
         if lookup[profile] == nil then
@@ -243,20 +340,21 @@ local function _build_warp_profiles()
         end
     end
 
-    return lookup
+    return lookup, sticky
 end
 
---- Builds the warp lookup unless it exists. Walking every weapon template takes a moment, so the
--- pulse module calls this when the Psyker spawns rather than at the first kill. If the build
--- fails, no profile counts as warp.
-local function prepare_warp_profiles()
+--- Builds both lookups unless they exist. Walking every weapon template takes a moment, so the
+-- pulse module calls this when the Psyker spawns rather than at the first hit. If the build
+-- fails, no profile counts as warp or as a stuck weapon's.
+local function prepare_profiles()
     if warp_profiles then
         return
     end
 
-    local ok, lookup = pcall(_build_warp_profiles)
+    local ok, lookup, sticky = pcall(_build_profiles)
 
     warp_profiles = ok and lookup or {}
+    sticky_profiles = ok and sticky or {}
 
     -- TEMPORARY: which profiles count as warp, for checking against the game.
     if mod._debug_truth then
@@ -281,10 +379,41 @@ end
 -- treturn: bool
 local function is_warp_damage_profile(damage_profile)
     if not warp_profiles then
-        prepare_warp_profiles()
+        prepare_profiles()
     end
 
     return damage_profile ~= nil and warp_profiles[damage_profile] == true
+end
+
+--- Returns whether a damage profile belongs to a weapon stuck in an enemy, such as the Blaze Force
+-- Sword's special. The game deals each of these hits as a melee attack of its own with the enemy as
+-- its first target. The hits of chain weapons and shock mauls have such a profile too, but skip every
+-- on-hit effect. The profiles' `sticky_attack` flag does not tell: the force sword's swing before it
+-- gets stuck carries it as well.
+-- ?tab: damage_profile damage profile of an attack report
+-- treturn: bool
+local function is_sticky_damage_profile(damage_profile)
+    if not sticky_profiles then
+        prepare_profiles()
+    end
+
+    return damage_profile ~= nil and sticky_profiles[damage_profile] == true
+end
+
+--- Returns whether a damage type is a warp type, for events that carry the type itself.
+-- ?string: damage_type damage type
+-- treturn: bool
+local function is_warp_damage_type(damage_type)
+    return damage_type ~= nil and warp_damage_types[damage_type] == true
+end
+
+--- Returns whether a projectile is a blitz's (Assail), which uses a charge of Empowered Psionics.
+-- ?string: projectile_template_name projectile template name of a shoot event
+-- treturn: bool
+local function is_blitz_projectile(projectile_template_name)
+    local template = projectile_template_name and rawget(ProjectileTemplates, projectile_template_name)
+
+    return template and template.psyker_smite and true or false
 end
 
 -- ----------------------------------------------------------------------------
@@ -295,8 +424,8 @@ end
 -- `share_fraction` is 0 because the Psyker has no sharing talent; the estimator mode, the empty
 -- adapter list and `available_max_fraction` only keep the interface uniform with the sharing
 -- archetypes. The remaining fields are inputs for `OverflowMeter_pulses_psyker.lua`. The window
--- that groups the hits of one melee attack is hard-coded: attack reports do not carry the target
--- index the game checks.
+-- that groups the hits of one swing is hard-coded: attack reports do not carry the target index the
+-- game checks.
 return {
     continuous_when_full = false,
     has_inactive_state = false,
@@ -316,13 +445,15 @@ return {
 
     warp_kill_fraction = warp_kill_fraction,
     warp_kill_talent_buff_name = WARP_KILL_BUFF_NAME,
-    prepare_warp_profiles = prepare_warp_profiles,
+    prepare_profiles = prepare_profiles,
     is_warp_damage_profile = is_warp_damage_profile,
+    is_warp_damage_type = is_warp_damage_type,
 
     melee_hit_fraction = melee_hit_fraction,
     melee_hit_talent_buff_name = MELEE_HIT_BUFF_NAME,
     melee_hit_capture_reason = MELEE_HIT_CAPTURE_REASON,
     melee_attack_window = 0.2,
+    is_sticky_damage_profile = is_sticky_damage_profile,
 
     quietude_multiplier = quietude_multiplier,
     warp_generation_talent_buff_name = WARP_GENERATION_BUFF_NAME,
@@ -333,6 +464,16 @@ return {
 
     essence_harvest_buff_name = ESSENCE_HARVEST_BUFF_NAME,
     essence_harvest_regen_rate = essence_harvest_rate,
+
+    empowered_restore_fraction = empowered_restore_fraction,
+    empowered_restore_rule = EMPOWERED_RESTORE_RULE,
+    empowered_increased_rule = EMPOWERED_INCREASED_RULE,
+    empowered_buff_name = EMPOWERED_BUFF_NAME,
+    empowered_max_charges = empowered_max_charges,
+    empowered_increased_buff_name = EMPOWERED_INCREASED_BUFF_NAME,
+    empowered_increased_max_charges = empowered_increased_max_charges,
+    empowered_passive_buff_names = EMPOWERED_PASSIVE_BUFF_NAMES,
+    is_blitz_projectile = is_blitz_projectile,
 
     replenish_capture_reasons = REPLENISH_CAPTURE_REASONS,
     sphere_capture_reason = SPHERE_CAPTURE_REASON,

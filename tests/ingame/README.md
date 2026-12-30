@@ -4,7 +4,7 @@ Scripted, repeatable Toughness trials for Overflow Meter in the Psykhanium. Deve
 
 `ofm_runner.lua` spawns a passive enemy, sets your Toughness bar to a chosen missing amount, kills the enemy once through the game's own damage code, and compares the game's sums with the mod's for exactly that moment. Every run therefore has the same number of samples in the same bar states.
 
-**Status: works in the game. First runs on 2026-12-30: Veteran (`first`, `single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.**
+**Status: works in the game. First runs on 2026-12-30: Veteran (`first`, `single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed. On the Zealot it found a bug in `OverflowMeter_headroom.lua`.**
 
 ## What one plan contains
 
@@ -42,6 +42,8 @@ From the repository root in Git Bash. `DT` is the path of `dt-cli.exe`.
 "$DT" exec 'return OFM_TEST.stop()'                        # ends the run in the next frame
 "$DT" exec 'return OFM_TEST.remove()'
 ```
+
+`make_plan` takes a fourth value, the time in seconds the bar moves freely before each kill. Use `0.6` for the Zealot, `make_plan("renegade_melee", "torso", "kill", 0.6)`: holding the bar hides the small restores of his in-melee talent, and the mod waits for them.
 
 With `"hand"` you make the kills yourself when the chat asks for it. That run is the control: it shows whether scripted and real kills give the same figures.
 
