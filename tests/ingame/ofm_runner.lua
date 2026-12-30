@@ -238,7 +238,9 @@ local function judge(row, trial)
         local kill = row.game.melee_kill
         if not kill or kill.n ~= 1 then bad[#bad + 1] = "not exactly one melee kill" end
     end
-    if trial.kind == "kill" and row.missing and math.abs(row.missing - row.target) > 0.5 + 0.1 * regen_rate then
+    if trial.wait then
+        if trial.share and trial.share < 1 and not (row.missing > 0.5 and row.missing < row.restore) then bad[#bad + 1] = "the bar was no longer partly full" end
+    elseif trial.kind == "kill" and row.missing and math.abs(row.missing - row.target) > 0.5 + 0.1 * regen_rate then
         bad[#bad + 1] = "the bar drifted from the planned state"
     end
     local kill_allowance = 0.05 + regen_rate * SAMPLE
@@ -327,7 +329,7 @@ local function close_window(unit, now)
         replenished = a.replenished - b.replenished, overflowed = a.overflowed - b.overflowed, max = R.max, missing = R.missing,
         since_sample = R.since_sample, game = minus(a.game, b.game), mod = minus(a.mod, b.mod), hit = R.hit,
         regen_per_s = R.regen_per_s, retry = R.retries, longest_frame = R.longest, max_changed = a.max ~= b.max, was_reset = R.was_reset,
-        target = R.target, bar_change = a.damage - b.damage
+        target = R.target, bar_change = a.damage - b.damage, restore = R.restore, wait = trial.wait
     }
 
     judge(row, trial)
@@ -430,7 +432,7 @@ function R.tick_in()
                 R.enemy, R.spawning, R.phase, R.phase_t = nil, false, "setup", now
                 return
             end
-            if since < (trial.offset or 0.05) then return end
+            if since < (trial.offset or 0.05) or now - R.phase_t < (trial.wait or 0) then return end
             R.missing, R.since_sample = ext:toughness_damage(), since
             R.hit = A.kill(unit, R.enemy, trial.zone)
             R.phase, R.phase_t = "closing", now
@@ -457,15 +459,19 @@ end
 -- The trials for one kind of kill: two idle windows (at full, and 30 % missing past the 3 s delay of
 -- coherency regeneration) to measure regeneration, then 3 kills at full, 3 partly clamped at 0.1,
 -- 0.5 and 0.9 of what one kill restores, and 3 well below full.
+-- Holding the bar undoes every small restore of that time. A module that waits for the bar to show them
+-- (the Zealot's in-melee talent restores every tick) then sees less room than there is. `wait` lets the bar
+-- move freely that long before each kill; 0.6 s is more than the headroom module remembers.
 -- string: kind "kill" (scripted) or "hand" (the player kills)
-function R.make_plan(breed, zone, kind)
+-- ?number: wait seconds between the last held frame and the kill
+function R.make_plan(breed, zone, kind, wait)
     kind = kind or "kill"
     local plan = {
         { id = "idle_full", kind = "idle", tail = 3 },
         { id = "idle_low", kind = "idle", missing_share = 0.3, tail = 5 }
     }
     local function add(id, share, measures)
-        plan[#plan + 1] = { id = id, kind = kind, breed = breed, zone = zone, share = share, measures = measures }
+        plan[#plan + 1] = { id = id, kind = kind, breed = breed, zone = zone, share = share, measures = measures, wait = wait }
     end
     plan[#plan + 1] = { id = "full", kind = kind, breed = breed, zone = zone, measures = true }
     plan[#plan + 1] = { id = "full", kind = kind, breed = breed, zone = zone }
