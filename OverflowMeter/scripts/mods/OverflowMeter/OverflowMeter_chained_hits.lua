@@ -1,9 +1,9 @@
 --- Confident Strike (chained-hit blessings) followed the way the game decides each restore.
 -- The blessing's buff activates on every finished melee sweep, but restores only from the second
 -- chained hit on: a sweep that hit something and was not the first attack of a combo raises a
--- chain counter, any other sweep resets it to 1, and the restore needs the counter above 1. The
--- activation the server reports to the client therefore over-counts. The sweep-finish event is
--- queued on the client too (`ActionSweep._handle_exit_procs`), so the pulse modules pass it here
+-- chain counter, any other sweep resets it to 1, and the restore needs the counter above 1. So
+-- counting activations gives too much when hosting, and a client never hears of them. The
+-- sweep-finish event is queued on the client too (`ActionSweep._handle_exit_procs`), so the pulse modules pass it here
 -- and record the restore only when the game's counter would allow one.
 --
 -- The blessing only procs while its weapon is wielded, and its restore is a fixed percentage of
@@ -16,9 +16,10 @@
 -- author: LucLeto
 local ChainedHits = {}
 
---- The chained-hit blessing buffs of every weapon that has one; the pulse modules skip their
--- activations and count them from the sweeps instead.
+--- The chained-hit blessing buffs of every weapon that has one; `OverflowMeter_blessings.lua` ignores
+-- their activations, and the pulse modules count them from the sweeps instead.
 ChainedHits.templates = {
+    weapon_trait_bespoke_combatsword_shield_p1_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_p2_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_p3_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_shield_p1_toughness_recovery_on_chained_attacks = true

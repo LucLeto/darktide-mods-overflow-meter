@@ -66,6 +66,7 @@ local CATCH_A_BREATH_BUFF_NAME = "veteran_toughness_regen_out_of_melee"
 local STANCE_AUGMENT_BUFF_NAME = "veteran_combat_ability_increased_ranged_and_weakspot_damage_outlines"
 local STANCE_INCREASED_DURATION_RULE = "veteran_combat_ability_ogryn_outlines"
 local STANCE_REFRESH_RULE = "veteran_combat_ability_outlined_kills_extends_duration"
+local RANGED_ROAMER_OUTLINES_RULE = "veteran_combat_ability_ranged_roamer_outlines"
 
 --- Keystone upgrade rules (On Your Toes, Target Down!) and the tag Focus Target follows.
 local ON_YOUR_TOES_RULE = "veteran_weapon_switch_replenish_toughness"
@@ -98,6 +99,8 @@ local WEAPON_TOUGHNESS_PROC_TEMPLATES = {
     weapon_trait_bespoke_shotgun_p4_toughness_on_close_range_kills = true,
     weapon_trait_bespoke_shotgun_p3_toughness_on_close_range_kills = true,
     weapon_trait_bespoke_shotgun_p3_toughness_on_elite_kills = true,
+    weapon_trait_bespoke_meltagun_p1_toughness_on_elite_kills = true,
+    weapon_trait_bespoke_meltagun_p1_toughness_on_close_range_kills = true,
     -- Melee specials / chained hits
     weapon_trait_bespoke_chainsword_2h_p1_toughness_recovery_on_multiple_hits = true,
     weapon_trait_bespoke_forcesword_2h_p1_toughness_recovery_on_multiple_hits = true,
@@ -221,7 +224,6 @@ return {
 
     weapon_toughness_proc_templates = WEAPON_TOUGHNESS_PROC_TEMPLATES,
     continuous_fire_templates = CONTINUOUS_FIRE_TEMPLATES,
-    max_continuous_fire_steps = 5,
 
     melee_kill_base_fraction = melee_kill_base_fraction,
     out_for_blood_fraction = out_for_blood_fraction,
@@ -239,6 +241,7 @@ return {
     stance_augment_buff_name = STANCE_AUGMENT_BUFF_NAME,
     stance_increased_duration_rule = STANCE_INCREASED_DURATION_RULE,
     stance_refresh_rule = STANCE_REFRESH_RULE,
+    ranged_roamer_outlines_rule = RANGED_ROAMER_OUTLINES_RULE,
     catch_a_breath_rate = catch_a_breath_rate,
     catch_a_breath_cooldown = catch_a_breath_cooldown,
     confirmed_kill_regen_rate = confirmed_kill_regen_per_second,

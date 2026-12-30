@@ -8,19 +8,27 @@
 -- arguments are `string.format` patterns, so a literal percent sign is written `%%`.
 -- module: OverflowMeter_localization
 -- author: LucLeto
---- Talent names in the player's game language, taken from the game's own localization.
--- Each falls back to the English name when `Localize` is missing or returns its key unresolved.
-local POWER_OVERFLOW = Localize and Localize("loc_talent_cryptic_shared_toughness")
+--- Returns one of the game's own texts in the player's language.
+-- string: key localization key of the game
+-- string: fallback English text, used when `Localize` is missing or does not know the key
+-- treturn: string
+local function _game_text(key, fallback)
+    local text = Localize and Localize(key)
 
-if type(POWER_OVERFLOW) ~= "string" or POWER_OVERFLOW == "" or POWER_OVERFLOW:find("loc_talent", 1, true) then
-    POWER_OVERFLOW = "Power Overflow"
+    if type(text) ~= "string" or text == "" or text:find("loc_", 1, true) then
+        return fallback
+    end
+
+    return text
 end
 
-local BORN_LEADER = Localize and Localize("loc_talent_veteran_allies_share_toughness")
-
-if type(BORN_LEADER) ~= "string" or BORN_LEADER == "" or BORN_LEADER:find("loc_talent", 1, true) then
-    BORN_LEADER = "Born Leader"
-end
+--- The names of the sharing talents and their classes, as the game writes them.
+local POWER_OVERFLOW = _game_text("loc_talent_cryptic_shared_toughness", "Power Overflow")
+local BORN_LEADER = _game_text("loc_talent_veteran_allies_share_toughness", "Born Leader")
+local SHARED_BOON = _game_text("loc_dauntless_passive_toughness_sharing_name", "Shared Boon")
+local SKITARIUS = _game_text("loc_class_cryptic_name", "Skitarius")
+local VETERAN = _game_text("loc_class_veteran_name", "Veteran")
+local SISTER_NOVITIATE = _game_text("loc_class_dauntless_name", "Sister Novitiate")
 
 return {
     mod_name = {
@@ -38,18 +46,18 @@ return {
         ["zh-tw"] = "Overflow Meter",
     },
     mod_description = {
-        en = "Estimates when and how effectively toughness-sharing talents - " .. POWER_OVERFLOW .. " (Skitarii) and " .. BORN_LEADER .. " (Veteran) - share Toughness with nearby teammates. Exact values are unavailable to multiplayer clients because these talents are processed by the server.",
-        fr = "Estime quand et avec quelle efficacité le talent de Skitarii " .. POWER_OVERFLOW .. " partage de la Robustesse avec les coéquipiers proches. Les valeurs exactes ne sont pas accessibles aux clients multijoueurs, car le talent est traité par le serveur.",
-        de = "Schätzt, wann und wie effektiv zähigkeitsteilende Talente – " .. POWER_OVERFLOW .. " (Skitarii) und " .. BORN_LEADER .. " (Veteran) – Zähigkeit mit Verbündeten in der Nähe teilen. Genaue Werte sind für Multiplayer-Clients nicht verfügbar, da diese Talente serverseitig verarbeitet werden.",
-        it = "Stima quando e con quale efficacia il talento Skitarii " .. POWER_OVERFLOW .. " condivide Resistenza con i compagni vicini. I valori esatti non sono disponibili ai client multigiocatore perché il talento viene elaborato dal server.",
-        es = "Estima cuándo y con qué eficacia el talento de Skitarii " .. POWER_OVERFLOW .. " comparte Dureza con los compañeros cercanos. Los valores exactos no están disponibles para los clientes multijugador porque el talento se procesa en el servidor.",
-        pl = "Szacuje, kiedy i jak skutecznie talent Skitariusa " .. POWER_OVERFLOW .. " przekazuje Wytrzymałość pobliskim członkom drużyny. Dokładne wartości są niedostępne dla klientów gry wieloosobowej, ponieważ talent jest przetwarzany przez serwer.",
-        ["pt-br"] = "Estima quando e com que eficiência o talento de Skitarii " .. POWER_OVERFLOW .. " compartilha Resistência com companheiros próximos. Os valores exatos não estão disponíveis para clientes multijogador porque o talento é processado pelo servidor.",
-        ru = "Оценивает, когда и насколько эффективно талант скитария " .. POWER_OVERFLOW .. " передаёт Стойкость ближайшим союзникам. Точные значения недоступны клиентам сетевой игры, поскольку талант обрабатывается сервером.",
-        ja = "スキタリのタレント " .. POWER_OVERFLOW .. " が、近くのチームメイトにタフネスを共有するタイミングと効果を推定します。このタレントはサーバー側で処理されるため、マルチプレイのクライアントでは正確な値を取得できません。",
-        ko = "스키타리의 " .. POWER_OVERFLOW .. " 특성이 주변 팀원에게 강인함을 공유하는 시점과 효율을 추정합니다. 이 특성은 서버에서 처리되므로 멀티플레이 클라이언트에서는 정확한 값을 확인할 수 없습니다.",
-        ["zh-cn"] = "估算斯基塔里天赋 " .. POWER_OVERFLOW .. " 何时以及以多高效率向附近队友分享韧性。由于该天赋由服务器处理，多人游戏客户端无法获取精确数值。",
-        ["zh-tw"] = "估算斯基塔里天賦 " .. POWER_OVERFLOW .. " 何時以及以多高效率向附近隊友分享韌性。由於該天賦由伺服器處理，多人遊戲用戶端無法取得精確數值。",
+        en = "Estimates when and how effectively toughness-sharing talents - " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") and " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") - share Toughness with nearby teammates. Exact values are unavailable to multiplayer clients because these talents are processed by the server.",
+        fr = "Estime quand et avec quelle efficacité les talents " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") et " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") partagent de la Robustesse avec les coéquipiers proches. Les valeurs exactes ne sont pas accessibles aux clients multijoueurs, car ces talents sont traités par le serveur.",
+        de = "Schätzt, wann und wie effektiv zähigkeitsteilende Talente – " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") und " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") – Zähigkeit mit Verbündeten in der Nähe teilen. Genaue Werte sind für Multiplayer-Clients nicht verfügbar, da diese Talente serverseitig verarbeitet werden.",
+        it = "Stima quando e con quale efficacia i talenti " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") e " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") condividono Resistenza con i compagni vicini. I valori esatti non sono disponibili ai client multigiocatore perché questi talenti vengono elaborati dal server.",
+        es = "Estima cuándo y con qué eficacia los talentos " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") y " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") comparten Dureza con los compañeros cercanos. Los valores exactos no están disponibles para los clientes multijugador porque estos talentos se procesan en el servidor.",
+        pl = "Szacuje, kiedy i jak skutecznie talenty " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") i " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") przekazują Wytrzymałość pobliskim członkom drużyny. Dokładne wartości są niedostępne dla klientów gry wieloosobowej, ponieważ te talenty są przetwarzane przez serwer.",
+        ["pt-br"] = "Estima quando e com que eficiência os talentos " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") e " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") compartilham Resistência com companheiros próximos. Os valores exatos não estão disponíveis para clientes multijogador porque esses talentos são processados pelo servidor.",
+        ru = "Оценивает, когда и насколько эффективно таланты " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") и " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") передают Стойкость ближайшим союзникам. Точные значения недоступны клиентам сетевой игры, поскольку эти таланты обрабатываются сервером.",
+        ja = "タレント " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）、" .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）が、近くのチームメイトにタフネスを共有するタイミングと効果を推定します。これらのタレントはサーバー側で処理されるため、マルチプレイのクライアントでは正確な値を取得できません。",
+        ko = POWER_OVERFLOW .. "(" .. SKITARIUS .. "), " .. BORN_LEADER .. "(" .. VETERAN .. "), " .. SHARED_BOON .. "(" .. SISTER_NOVITIATE .. ") 특성이 주변 팀원에게 강인함을 공유하는 시점과 효율을 추정합니다. 이 특성들은 서버에서 처리되므로 멀티플레이 클라이언트에서는 정확한 값을 확인할 수 없습니다.",
+        ["zh-cn"] = "估算天赋 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）和 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）何时以及以多高效率向附近队友分享韧性。由于这些天赋由服务器处理，多人游戏客户端无法获取精确数值。",
+        ["zh-tw"] = "估算天賦 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）和 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）何時以及以多高效率向附近隊友分享韌性。由於這些天賦由伺服器處理，多人遊戲用戶端無法取得精確數值。",
     },
     overflow_meter_group = {
         en = POWER_OVERFLOW .. " Meter",
@@ -66,18 +74,18 @@ return {
         ["zh-tw"] = POWER_OVERFLOW .. " 儀表",
     },
     overflow_meter_group_tooltip = {
-        en = "Shows an estimate of Toughness offered through " .. POWER_OVERFLOW .. " (Skitarii) or " .. BORN_LEADER .. " (Veteran). Exact values are unavailable to multiplayer clients because these talents are processed by the server.",
-        fr = "Affiche une estimation de la Robustesse fournie par " .. POWER_OVERFLOW .. ". Les valeurs exactes ne sont pas accessibles aux clients multijoueurs, car le talent est traité par le serveur.",
-        de = "Zeigt eine Schätzung der durch " .. POWER_OVERFLOW .. " (Skitarii) oder " .. BORN_LEADER .. " (Veteran) angebotenen Zähigkeit. Genaue Werte sind für Multiplayer-Clients nicht verfügbar, da diese Talente serverseitig verarbeitet werden.",
-        it = "Mostra una stima della Resistenza fornita tramite " .. POWER_OVERFLOW .. ". I valori esatti non sono disponibili ai client multigiocatore perché il talento viene elaborato dal server.",
-        es = "Muestra una estimación de la Dureza proporcionada mediante " .. POWER_OVERFLOW .. ". Los valores exactos no están disponibles para los clientes multijugador porque el talento se procesa en el servidor.",
-        pl = "Wyświetla szacowaną Wytrzymałość przekazywaną przez " .. POWER_OVERFLOW .. ". Dokładne wartości są niedostępne dla klientów gry wieloosobowej, ponieważ talent jest przetwarzany przez serwer.",
-        ["pt-br"] = "Mostra uma estimativa da Resistência fornecida por " .. POWER_OVERFLOW .. ". Os valores exatos não estão disponíveis para clientes multijogador porque o talento é processado pelo servidor.",
-        ru = "Показывает оценочное количество Стойкости, передаваемой через " .. POWER_OVERFLOW .. ". Точные значения недоступны клиентам сетевой игры, поскольку талант обрабатывается сервером.",
-        ja = POWER_OVERFLOW .. " によって提供されるタフネスの推定値を表示します。このタレントはサーバー側で処理されるため、マルチプレイのクライアントでは正確な値を取得できません。",
-        ko = POWER_OVERFLOW .. "를 통해 제공되는 강인함의 추정치를 표시합니다. 이 특성은 서버에서 처리되므로 멀티플레이 클라이언트에서는 정확한 값을 확인할 수 없습니다.",
-        ["zh-cn"] = "显示通过 " .. POWER_OVERFLOW .. " 提供的韧性估算值。由于该天赋由服务器处理，多人游戏客户端无法获取精确数值。",
-        ["zh-tw"] = "顯示透過 " .. POWER_OVERFLOW .. " 提供的韌性估算值。由於該天賦由伺服器處理，多人遊戲用戶端無法取得精確數值。",
+        en = "Shows an estimate of Toughness offered through " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") or " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Exact values are unavailable to multiplayer clients because these talents are processed by the server.",
+        fr = "Affiche une estimation de la Robustesse fournie par " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") ou " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Les valeurs exactes ne sont pas accessibles aux clients multijoueurs, car ces talents sont traités par le serveur.",
+        de = "Zeigt eine Schätzung der durch " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") oder " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") angebotenen Zähigkeit. Genaue Werte sind für Multiplayer-Clients nicht verfügbar, da diese Talente serverseitig verarbeitet werden.",
+        it = "Mostra una stima della Resistenza fornita tramite " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") o " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). I valori esatti non sono disponibili ai client multigiocatore perché questi talenti vengono elaborati dal server.",
+        es = "Muestra una estimación de la Dureza proporcionada mediante " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") o " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Los valores exactos no están disponibles para los clientes multijugador porque estos talentos se procesan en el servidor.",
+        pl = "Wyświetla szacowaną Wytrzymałość przekazywaną przez " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") lub " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Dokładne wartości są niedostępne dla klientów gry wieloosobowej, ponieważ te talenty są przetwarzane przez serwer.",
+        ["pt-br"] = "Mostra uma estimativa da Resistência fornecida por " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") ou " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Os valores exatos não estão disponíveis para clientes multijogador porque esses talentos são processados pelo servidor.",
+        ru = "Показывает оценочное количество Стойкости, передаваемой через " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "), " .. BORN_LEADER .. " (" .. VETERAN .. ") или " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. "). Точные значения недоступны клиентам сетевой игры, поскольку эти таланты обрабатываются сервером.",
+        ja = POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）、" .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）によって提供されるタフネスの推定値を表示します。これらのタレントはサーバー側で処理されるため、マルチプレイのクライアントでは正確な値を取得できません。",
+        ko = POWER_OVERFLOW .. "(" .. SKITARIUS .. "), " .. BORN_LEADER .. "(" .. VETERAN .. "), " .. SHARED_BOON .. "(" .. SISTER_NOVITIATE .. ") 특성을 통해 제공되는 강인함의 추정치를 표시합니다. 이 특성들은 서버에서 처리되므로 멀티플레이 클라이언트에서는 정확한 값을 확인할 수 없습니다.",
+        ["zh-cn"] = "显示通过 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）或 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）提供的韧性估算值。由于这些天赋由服务器处理，多人游戏客户端无法获取精确数值。",
+        ["zh-tw"] = "顯示透過 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）、" .. BORN_LEADER .. "（" .. VETERAN .. "）或 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）提供的韌性估算值。由於這些天賦由伺服器處理，多人遊戲用戶端無法取得精確數值。",
     },
     meter_style = {
         en = "Meter style",
@@ -360,18 +368,18 @@ return {
         ["zh-tw"] = "顯示未啟用狀態",
     },
     show_inactive_state_tooltip = {
-        en = POWER_OVERFLOW .. " (Skitarii) only: keeps the widget visible while you are below full Toughness. When disabled, the widget is hidden until " .. POWER_OVERFLOW .. " can activate. " .. BORN_LEADER .. " has no inactive state, so this setting does not affect Veteran.",
-        fr = "Maintient le widget visible tant que votre Robustesse n'est pas au maximum. Lorsque cette option est désactivée, le widget reste masqué jusqu'à ce que " .. POWER_OVERFLOW .. " puisse s'activer.",
-        de = "Nur " .. POWER_OVERFLOW .. " (Skitarii): Hält das Widget sichtbar, während deine Zähigkeit nicht voll ist. Wenn deaktiviert, wird das Widget ausgeblendet, bis " .. POWER_OVERFLOW .. " aktiv werden kann. " .. BORN_LEADER .. " hat keinen inaktiven Zustand, daher wirkt sich diese Einstellung nicht auf den Veteranen aus.",
-        it = "Mantiene visibile il widget quando la tua Resistenza non è al massimo. Se disattivato, il widget resta nascosto finché " .. POWER_OVERFLOW .. " non può attivarsi.",
-        es = "Mantiene visible el widget mientras tu Dureza no esté al máximo. Si se desactiva, el widget permanece oculto hasta que " .. POWER_OVERFLOW .. " pueda activarse.",
-        pl = "Utrzymuje widżet widoczny, gdy twoja Wytrzymałość nie jest pełna. Po wyłączeniu widżet pozostaje ukryty, dopóki " .. POWER_OVERFLOW .. " nie będzie mógł się aktywować.",
-        ["pt-br"] = "Mantém o widget visível enquanto sua Resistência não estiver cheia. Quando desativado, o widget fica oculto até que " .. POWER_OVERFLOW .. " possa ser ativado.",
-        ru = "Оставляет виджет видимым, пока ваша Стойкость не заполнена. Если параметр отключён, виджет скрыт до тех пор, пока " .. POWER_OVERFLOW .. " не сможет активироваться.",
-        ja = "自分のタフネスが満タンでない間もウィジェットを表示します。無効にすると、" .. POWER_OVERFLOW .. " が発動可能になるまでウィジェットは非表示になります。",
-        ko = "자신의 강인함이 가득 차지 않은 동안에도 위젯을 표시합니다. 비활성화하면 " .. POWER_OVERFLOW .. "가 활성화될 수 있을 때까지 위젯이 숨겨집니다.",
-        ["zh-cn"] = "当你的韧性未满时仍保持组件可见。禁用后，组件会隐藏，直到 " .. POWER_OVERFLOW .. " 可以激活。",
-        ["zh-tw"] = "當你的韌性未滿時仍保持介面元件可見。停用後，介面元件會隱藏，直到 " .. POWER_OVERFLOW .. " 可以啟用。",
+        en = POWER_OVERFLOW .. " (" .. SKITARIUS .. ") only: keeps the widget visible while you are below full Toughness. When disabled, the widget is hidden until " .. POWER_OVERFLOW .. " can activate. " .. BORN_LEADER .. " (" .. VETERAN .. ") and " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") have no inactive state, so this setting does not affect them.",
+        fr = POWER_OVERFLOW .. " (" .. SKITARIUS .. ") uniquement : maintient le widget visible tant que votre Robustesse n'est pas au maximum. Lorsque cette option est désactivée, le widget reste masqué jusqu'à ce que " .. POWER_OVERFLOW .. " puisse s'activer. " .. BORN_LEADER .. " (" .. VETERAN .. ") et " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") n'ont pas d'état inactif : cette option ne les concerne pas.",
+        de = "Nur " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): Hält das Widget sichtbar, während deine Zähigkeit nicht voll ist. Wenn deaktiviert, wird das Widget ausgeblendet, bis " .. POWER_OVERFLOW .. " aktiv werden kann. " .. BORN_LEADER .. " (" .. VETERAN .. ") und " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") haben keinen inaktiven Zustand, daher wirkt sich diese Einstellung auf sie nicht aus.",
+        it = "Solo " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): mantiene visibile il widget quando la tua Resistenza non è al massimo. Se disattivato, il widget resta nascosto finché " .. POWER_OVERFLOW .. " non può attivarsi. " .. BORN_LEADER .. " (" .. VETERAN .. ") e " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") non hanno uno stato inattivo, quindi questa impostazione non li riguarda.",
+        es = "Solo " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): mantiene visible el widget mientras tu Dureza no esté al máximo. Si se desactiva, el widget permanece oculto hasta que " .. POWER_OVERFLOW .. " pueda activarse. " .. BORN_LEADER .. " (" .. VETERAN .. ") y " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") no tienen estado inactivo, así que este ajuste no les afecta.",
+        pl = "Tylko " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): utrzymuje widżet widoczny, gdy twoja Wytrzymałość nie jest pełna. Po wyłączeniu widżet pozostaje ukryty, dopóki " .. POWER_OVERFLOW .. " nie będzie mógł się aktywować. " .. BORN_LEADER .. " (" .. VETERAN .. ") i " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") nie mają stanu nieaktywnego, więc to ustawienie ich nie dotyczy.",
+        ["pt-br"] = "Somente " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): mantém o widget visível enquanto sua Resistência não estiver cheia. Quando desativado, o widget fica oculto até que " .. POWER_OVERFLOW .. " possa ser ativado. " .. BORN_LEADER .. " (" .. VETERAN .. ") e " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") não têm estado inativo, portanto esta opção não os afeta.",
+        ru = "Только " .. POWER_OVERFLOW .. " (" .. SKITARIUS .. "): оставляет виджет видимым, пока ваша Стойкость не заполнена. Если параметр отключён, виджет скрыт до тех пор, пока " .. POWER_OVERFLOW .. " не сможет активироваться. Таланты " .. BORN_LEADER .. " (" .. VETERAN .. ") и " .. SHARED_BOON .. " (" .. SISTER_NOVITIATE .. ") не имеют неактивного состояния, поэтому этот параметр на них не влияет.",
+        ja = POWER_OVERFLOW .. "（" .. SKITARIUS .. "）のみ：自分のタフネスが満タンでない間もウィジェットを表示します。無効にすると、" .. POWER_OVERFLOW .. " が発動可能になるまでウィジェットは非表示になります。" .. BORN_LEADER .. "（" .. VETERAN .. "）と " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）には非アクティブ状態がないため、この設定の影響を受けません。",
+        ko = POWER_OVERFLOW .. "(" .. SKITARIUS .. ") 전용: 자신의 강인함이 가득 차지 않은 동안에도 위젯을 표시합니다. 비활성화하면 " .. POWER_OVERFLOW .. " 특성이 활성화될 수 있을 때까지 위젯이 숨겨집니다. " .. BORN_LEADER .. "(" .. VETERAN .. ") 및 " .. SHARED_BOON .. "(" .. SISTER_NOVITIATE .. ") 특성에는 비활성 상태가 없으므로 이 설정의 영향을 받지 않습니다.",
+        ["zh-cn"] = "仅适用于 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）：当你的韧性未满时仍保持组件可见。禁用后，组件会隐藏，直到 " .. POWER_OVERFLOW .. " 可以激活。" .. BORN_LEADER .. "（" .. VETERAN .. "）和 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）没有未激活状态，因此不受此设置影响。",
+        ["zh-tw"] = "僅適用於 " .. POWER_OVERFLOW .. "（" .. SKITARIUS .. "）：當你的韌性未滿時仍保持介面元件可見。停用後，介面元件會隱藏，直到 " .. POWER_OVERFLOW .. " 可以啟用。" .. BORN_LEADER .. "（" .. VETERAN .. "）和 " .. SHARED_BOON .. "（" .. SISTER_NOVITIATE .. "）沒有未啟用狀態，因此不受此設定影響。",
     },
     show_tier_labels = {
         en = "Show output tier labels",
@@ -752,18 +760,18 @@ return {
         ["zh-tw"] = "Scoreboard 列：浪費",
     },
     scoreboard_row_overflowed_tooltip = {
-        en = "Adds the Overflowed total as a row in the Scoreboard mod's Defence group. Higher counts as better on this row, because teammates without a sharing talent always score zero. Without the Scoreboard mod installed this setting does nothing.",
-        fr = "Ajoute le total Perdu en tant que ligne du groupe Défense du mod Scoreboard. Sur cette ligne, une valeur plus élevée est considérée comme meilleure, car les coéquipiers sans talent de partage restent toujours à zéro. Sans le mod Scoreboard, ce réglage n'a aucun effet.",
-        de = "Fügt die Summe Verschwendet als Zeile in der Verteidigungsgruppe der Scoreboard-Mod hinzu. In dieser Zeile gilt ein höherer Wert als besser, da Mitspieler ohne teilendes Talent immer null erreichen. Ohne installierte Scoreboard-Mod hat diese Einstellung keine Wirkung.",
-        it = "Aggiunge il totale Sprecata come riga nel gruppo Difesa della mod Scoreboard. In questa riga un valore più alto conta come migliore, perché i compagni senza un talento di condivisione restano sempre a zero. Senza la mod Scoreboard questa impostazione non ha effetto.",
-        es = "Añade el total Desperdiciada como fila en el grupo Defensa del mod Scoreboard. En esta fila un valor más alto cuenta como mejor, porque los compañeros sin un talento de reparto siempre quedan a cero. Sin el mod Scoreboard instalado, este ajuste no hace nada.",
-        pl = "Dodaje sumę Zmarnowano jako wiersz w grupie Obrona moda Scoreboard. W tym wierszu wyższa wartość liczy się jako lepsza, ponieważ członkowie drużyny bez talentu przekazującego zawsze mają zero. Bez zainstalowanego moda Scoreboard to ustawienie nic nie robi.",
-        ["pt-br"] = "Adiciona o total Desperdiçada como linha no grupo Defesa do mod Scoreboard. Nesta linha um valor mais alto conta como melhor, pois companheiros sem um talento de compartilhamento sempre ficam em zero. Sem o mod Scoreboard instalado, esta opção não faz nada.",
-        ru = "Добавляет итог «Потеряно» строкой в группу «Защита» мода Scoreboard. В этой строке большее значение считается лучшим, поскольку у союзников без таланта передачи всегда ноль. Без установленного мода Scoreboard параметр ничего не делает.",
-        ja = "「無駄」の合計を Scoreboard MOD の防御グループの行として追加します。共有タレントを持たない味方は常にゼロになるため、この行では値が高いほど良いものとして扱われます。Scoreboard MOD が入っていない場合、この設定は何もしません。",
-        ko = "「낭비량」 합계를 Scoreboard 모드의 방어 그룹에 행으로 추가합니다. 공유 특성이 없는 팀원은 항상 0이므로, 이 행에서는 값이 클수록 좋은 것으로 취급됩니다. Scoreboard 모드가 설치되어 있지 않으면 이 설정은 아무 일도 하지 않습니다.",
-        ["zh-cn"] = "将“浪费”合计作为一行加入 Scoreboard 模组的防御分组。由于没有分享天赋的队友始终为零，此行以数值越高越好来排序。未安装 Scoreboard 模组时此设置无效。",
-        ["zh-tw"] = "將「浪費」合計作為一列加入 Scoreboard 模組的防禦分組。由於沒有分享天賦的隊友始終為零，此列以數值越高越好來排序。未安裝 Scoreboard 模組時此設定無效。",
+        en = "Adds the Overflowed total as a row in the Scoreboard mod's Defence group. Higher counts as better on this row, because teammates without this mod always score zero. Without the Scoreboard mod installed this setting does nothing.",
+        fr = "Ajoute le total Perdu en tant que ligne du groupe Défense du mod Scoreboard. Sur cette ligne, une valeur plus élevée est considérée comme meilleure, car les coéquipiers sans ce mod restent toujours à zéro. Sans le mod Scoreboard, ce réglage n'a aucun effet.",
+        de = "Fügt die Summe Verschwendet als Zeile in der Verteidigungsgruppe der Scoreboard-Mod hinzu. In dieser Zeile gilt ein höherer Wert als besser, da Mitspieler ohne diese Mod immer null erreichen. Ohne installierte Scoreboard-Mod hat diese Einstellung keine Wirkung.",
+        it = "Aggiunge il totale Sprecata come riga nel gruppo Difesa della mod Scoreboard. In questa riga un valore più alto conta come migliore, perché i compagni senza questa mod restano sempre a zero. Senza la mod Scoreboard questa impostazione non ha effetto.",
+        es = "Añade el total Desperdiciada como fila en el grupo Defensa del mod Scoreboard. En esta fila un valor más alto cuenta como mejor, porque los compañeros sin este mod siempre quedan a cero. Sin el mod Scoreboard instalado, este ajuste no hace nada.",
+        pl = "Dodaje sumę Zmarnowano jako wiersz w grupie Obrona moda Scoreboard. W tym wierszu wyższa wartość liczy się jako lepsza, ponieważ członkowie drużyny bez tego moda zawsze mają zero. Bez zainstalowanego moda Scoreboard to ustawienie nic nie robi.",
+        ["pt-br"] = "Adiciona o total Desperdiçada como linha no grupo Defesa do mod Scoreboard. Nesta linha um valor mais alto conta como melhor, pois companheiros sem este mod sempre ficam em zero. Sem o mod Scoreboard instalado, esta opção não faz nada.",
+        ru = "Добавляет итог «Потеряно» строкой в группу «Защита» мода Scoreboard. В этой строке большее значение считается лучшим, поскольку у союзников без этого мода всегда ноль. Без установленного мода Scoreboard параметр ничего не делает.",
+        ja = "「無駄」の合計を Scoreboard MOD の防御グループの行として追加します。この MOD を入れていない味方は常にゼロになるため、この行では値が高いほど良いものとして扱われます。Scoreboard MOD が入っていない場合、この設定は何もしません。",
+        ko = "「낭비량」 합계를 Scoreboard 모드의 방어 그룹에 행으로 추가합니다. 이 모드가 없는 팀원은 항상 0이므로, 이 행에서는 값이 클수록 좋은 것으로 취급됩니다. Scoreboard 모드가 설치되어 있지 않으면 이 설정은 아무 일도 하지 않습니다.",
+        ["zh-cn"] = "将“浪费”合计作为一行加入 Scoreboard 模组的防御分组。由于没有安装本模组的队友始终为零，此行以数值越高越好来排序。未安装 Scoreboard 模组时此设置无效。",
+        ["zh-tw"] = "將「浪費」合計作為一列加入 Scoreboard 模組的防禦分組。由於沒有安裝本模組的隊友始終為零，此列以數值越高越好來排序。未安裝 Scoreboard 模組時此設定無效。",
     },
     scoreboard_row_shared = {
         en = "Scoreboard row: Shared",
@@ -920,18 +928,18 @@ return {
         ["zh-tw"] = "任務結束時的工作階段統計",
     },
     session_stats_rows_tooltip = {
-        en = "Adds up to three Overflow Meter rows to the game's own Session Stats panel on the end-of-mission screen, which opens with the prompt below the mission title. Values marked ~ are estimates. The team column stays empty, because only players running this mod have these values. The rows only appear after you generated Toughness as a Skitarius with " .. POWER_OVERFLOW .. " or a Veteran with " .. BORN_LEADER .. ".",
-        fr = "Ajoute jusqu'à trois lignes d'Overflow Meter au panneau Statistiques de session du jeu, sur l'écran de fin de mission ; il s'ouvre avec l'invite sous le titre de la mission. Les valeurs marquées ~ sont des estimations. La colonne de l'équipe reste vide, car seuls les joueurs utilisant ce mod disposent de ces valeurs. Les lignes n'apparaissent que si vous avez généré de la Robustesse en tant que Skitarius avec " .. POWER_OVERFLOW .. " ou Vétéran avec " .. BORN_LEADER .. ".",
-        de = "Fügt dem spieleigenen Sitzungsstatistik-Feld im Missionsabschluss-Bildschirm bis zu drei Overflow-Meter-Zeilen hinzu; es öffnet sich über den Hinweis unter dem Missionstitel. Mit ~ markierte Werte sind Schätzungen. Die Team-Spalte bleibt leer, da nur Spieler mit dieser Mod diese Werte haben. Die Zeilen erscheinen nur, wenn du als Skitarius mit " .. POWER_OVERFLOW .. " oder als Veteran mit " .. BORN_LEADER .. " Zähigkeit erzeugt hast.",
-        it = "Aggiunge fino a tre righe di Overflow Meter al pannello Statistiche della sessione del gioco nella schermata di fine missione, che si apre con il comando sotto il titolo della missione. I valori contrassegnati con ~ sono stime. La colonna della squadra resta vuota, perché solo i giocatori che usano questa mod hanno questi valori. Le righe compaiono solo se hai generato Resistenza come Skitarius con " .. POWER_OVERFLOW .. " o come Veterano con " .. BORN_LEADER .. ".",
-        es = "Añade hasta tres filas de Overflow Meter al panel de estadísticas de la sesión del propio juego en la pantalla de fin de misión, que se abre con el aviso bajo el título de la misión. Los valores marcados con ~ son estimaciones. La columna del equipo queda vacía, porque solo los jugadores que usan este mod tienen estos valores. Las filas solo aparecen si generaste Dureza como Skitarius con " .. POWER_OVERFLOW .. " o como Veterano con " .. BORN_LEADER .. ".",
-        pl = "Dodaje do trzech wierszy Overflow Meter do wbudowanego panelu statystyk sesji na ekranie końca misji, który otwiera się podpowiedzią pod tytułem misji. Wartości oznaczone ~ są szacunkowe. Kolumna drużyny pozostaje pusta, ponieważ tylko gracze korzystający z tego moda mają te wartości. Wiersze pojawiają się tylko wtedy, gdy wygenerowałeś Wytrzymałość jako Skitarius z " .. POWER_OVERFLOW .. " lub Weteran z " .. BORN_LEADER .. ".",
-        ["pt-br"] = "Adiciona até três linhas do Overflow Meter ao painel de estatísticas da sessão do próprio jogo na tela de fim de missão, que abre pelo aviso abaixo do título da missão. Valores marcados com ~ são estimativas. A coluna da equipe fica vazia, pois só jogadores com este mod têm esses valores. As linhas só aparecem se você gerou Resistência como Skitarius com " .. POWER_OVERFLOW .. " ou como Veterano com " .. BORN_LEADER .. ".",
-        ru = "Добавляет до трёх строк Overflow Meter во встроенную панель статистики сессии на экране конца задания; она открывается подсказкой под названием задания. Значения с ~ являются оценками. Столбец команды остаётся пустым, так как эти значения есть только у игроков с этим модом. Строки появляются, только если вы создавали Стойкость за скитария с " .. POWER_OVERFLOW .. " или за ветерана с " .. BORN_LEADER .. ".",
-        ja = "ミッション終了画面にあるゲーム標準のセッション統計パネルに、Overflow Meter の行を最大 3 行追加します。パネルはミッション名の下の表示から開きます。~ 付きの値は推定値です。この値はこの MOD を使うプレイヤーしか持たないため、チーム列は空欄のままです。行は、" .. POWER_OVERFLOW .. " を持つスキタリ、または " .. BORN_LEADER .. " を持つベテランとしてタフネスを発生させた場合にのみ表示されます。",
-        ko = "임무 종료 화면에 있는 게임 자체 세션 통계 패널에 Overflow Meter 행을 최대 3개 추가합니다. 패널은 임무 제목 아래의 안내로 엽니다. ~ 표시 값은 추정치입니다. 이 값은 이 모드를 사용하는 플레이어만 가지므로 팀 열은 비어 있습니다. 행은 " .. POWER_OVERFLOW .. " 특성을 가진 스키타리 또는 " .. BORN_LEADER .. " 특성을 가진 베테랑으로 강인함을 생성했을 때만 표시됩니다.",
-        ["zh-cn"] = "在任务结束界面的游戏自带会话统计面板中添加最多三行 Overflow Meter 数据，该面板可通过任务标题下方的提示展开。带 ~ 的数值为估算值。团队列保持空白，因为只有使用本模组的玩家才有这些数值。只有当你作为拥有 " .. POWER_OVERFLOW .. " 的斯基塔里，或拥有 " .. BORN_LEADER .. " 的老兵产生了韧性时，才会显示这些行。",
-        ["zh-tw"] = "在任務結束畫面的遊戲內建工作階段統計面板中加入最多三列 Overflow Meter 資料，該面板可透過任務標題下方的提示展開。帶 ~ 的數值為估算值。團隊欄保持空白，因為只有使用本模組的玩家才有這些數值。只有當你作為擁有 " .. POWER_OVERFLOW .. " 的斯基塔里，或擁有 " .. BORN_LEADER .. " 的老兵產生了韌性時，才會顯示這些列。",
+        en = "Adds up to three Overflow Meter rows to the game's own Session Stats panel on the end-of-mission screen, which opens with the prompt below the mission title. Values marked ~ are estimates. The team column stays empty, because only players running this mod have these values. The rows only appear after you generated Toughness with a supported class.",
+        fr = "Ajoute jusqu'à trois lignes d'Overflow Meter au panneau Statistiques de session du jeu, sur l'écran de fin de mission ; il s'ouvre avec l'invite sous le titre de la mission. Les valeurs marquées ~ sont des estimations. La colonne de l'équipe reste vide, car seuls les joueurs utilisant ce mod disposent de ces valeurs. Les lignes n'apparaissent que si vous avez généré de la Robustesse avec une classe prise en charge.",
+        de = "Fügt dem spieleigenen Sitzungsstatistik-Feld im Missionsabschluss-Bildschirm bis zu drei Overflow-Meter-Zeilen hinzu; es öffnet sich über den Hinweis unter dem Missionstitel. Mit ~ markierte Werte sind Schätzungen. Die Team-Spalte bleibt leer, da nur Spieler mit dieser Mod diese Werte haben. Die Zeilen erscheinen nur, wenn du mit einer unterstützten Klasse Zähigkeit erzeugt hast.",
+        it = "Aggiunge fino a tre righe di Overflow Meter al pannello Statistiche della sessione del gioco nella schermata di fine missione, che si apre con il comando sotto il titolo della missione. I valori contrassegnati con ~ sono stime. La colonna della squadra resta vuota, perché solo i giocatori che usano questa mod hanno questi valori. Le righe compaiono solo se hai generato Resistenza con una classe supportata.",
+        es = "Añade hasta tres filas de Overflow Meter al panel de estadísticas de la sesión del propio juego en la pantalla de fin de misión, que se abre con el aviso bajo el título de la misión. Los valores marcados con ~ son estimaciones. La columna del equipo queda vacía, porque solo los jugadores que usan este mod tienen estos valores. Las filas solo aparecen si generaste Dureza con una clase compatible.",
+        pl = "Dodaje do trzech wierszy Overflow Meter do wbudowanego panelu statystyk sesji na ekranie końca misji, który otwiera się podpowiedzią pod tytułem misji. Wartości oznaczone ~ są szacunkowe. Kolumna drużyny pozostaje pusta, ponieważ tylko gracze korzystający z tego moda mają te wartości. Wiersze pojawiają się tylko wtedy, gdy wygenerowałeś Wytrzymałość, grając obsługiwaną klasą.",
+        ["pt-br"] = "Adiciona até três linhas do Overflow Meter ao painel de estatísticas da sessão do próprio jogo na tela de fim de missão, que abre pelo aviso abaixo do título da missão. Valores marcados com ~ são estimativas. A coluna da equipe fica vazia, pois só jogadores com este mod têm esses valores. As linhas só aparecem se você gerou Resistência com uma classe compatível.",
+        ru = "Добавляет до трёх строк Overflow Meter во встроенную панель статистики сессии на экране конца задания; она открывается подсказкой под названием задания. Значения с ~ являются оценками. Столбец команды остаётся пустым, так как эти значения есть только у игроков с этим модом. Строки появляются, только если вы создавали Стойкость, играя за поддерживаемый класс.",
+        ja = "ミッション終了画面にあるゲーム標準のセッション統計パネルに、Overflow Meter の行を最大 3 行追加します。パネルはミッション名の下の表示から開きます。~ 付きの値は推定値です。この値はこの MOD を使うプレイヤーしか持たないため、チーム列は空欄のままです。行は、対応クラスでタフネスを発生させた場合にのみ表示されます。",
+        ko = "임무 종료 화면에 있는 게임 자체 세션 통계 패널에 Overflow Meter 행을 최대 3개 추가합니다. 패널은 임무 제목 아래의 안내로 엽니다. ~ 표시 값은 추정치입니다. 이 값은 이 모드를 사용하는 플레이어만 가지므로 팀 열은 비어 있습니다. 행은 지원되는 클래스로 강인함을 생성했을 때만 표시됩니다.",
+        ["zh-cn"] = "在任务结束界面的游戏自带会话统计面板中添加最多三行 Overflow Meter 数据，该面板可通过任务标题下方的提示展开。带 ~ 的数值为估算值。团队列保持空白，因为只有使用本模组的玩家才有这些数值。只有当你使用受支持的职业产生了韧性时，才会显示这些行。",
+        ["zh-tw"] = "在任務結束畫面的遊戲內建工作階段統計面板中加入最多三列 Overflow Meter 資料，該面板可透過任務標題下方的提示展開。帶 ~ 的數值為估算值。團隊欄保持空白，因為只有使用本模組的玩家才有這些數值。只有當你使用受支援的職業產生了韌性時，才會顯示這些列。",
     },
     session_stats_row_1 = {
         en = "Row 1",
@@ -1248,6 +1256,10 @@ return {
     hud_title_veteran = {
         -- Already localized by the game; DMF falls back to en for all languages.
         en = BORN_LEADER,
+    },
+    hud_title_dauntless = {
+        -- Already localized by the game; DMF falls back to en for all languages.
+        en = SHARED_BOON,
     },
     tier_low = {
         en = "Low",

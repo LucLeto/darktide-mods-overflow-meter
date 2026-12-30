@@ -145,7 +145,6 @@ return {
     weapon_toughness_proc_templates = WEAPON_TOUGHNESS_PROC_TEMPLATES,
     multiple_hits_templates = MULTIPLE_HITS_TEMPLATES,
     continuous_fire_templates = CONTINUOUS_FIRE_TEMPLATES,
-    max_continuous_fire_steps = 5,
     talent_toughness_proc_templates = TALENT_TOUGHNESS_PROC_TEMPLATES,
 
     melee_kill_base_fraction = melee_kill_base_fraction,

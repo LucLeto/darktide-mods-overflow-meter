@@ -1,10 +1,10 @@
 --- The HUD element that samples Toughness and draws the meter and the summary panel.
 -- Once a second it checks whether the local player is in a mission as a tracked archetype
--- (Skitarii, Veteran, Zealot or Psyker) and wires up that archetype's sources and pulse module;
+-- (Skitarii, Veteran, Zealot, Psyker or Sister Novitiate) and wires up that archetype's sources and pulse module;
 -- sharing is tracked as well when the build has its archetype's sharing talent (a Skitarius with
--- Power Overflow or a Veteran with Born Leader). Every frame it adds up what the replicated
+-- Power Overflow, a Veteran with Born Leader or a Sister Novitiate with Shared Boon). Every frame it adds up what the replicated
 -- Toughness bar gained, and updates a pulse module that follows a value every frame (the Psyker's
--- Peril). Four times a second it samples: it takes the bar's gains since the last sample, sums the
+-- Peril, the Skitarius' health and overload stacks, the Sister Novitiate's uncertain kills). Four times a second it samples: it takes the bar's gains since the last sample, sums the
 -- active continuous sources (Skitarii) or the modelled at-full regeneration (every other
 -- archetype), drains the pulse queues and adds the sample to the mission statistics. With a
 -- sharing talent it also counts the allies in Coherency and those missing Toughness and feeds the
@@ -32,6 +32,7 @@ local UIWorkspaceSettings = require("scripts/settings/ui/ui_workspace_settings")
 local Estimator = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_estimator")
 local Geometry = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_gauge_geometry")
 local Stats = mod._stats
+local Headroom = mod._headroom
 local Snapshot = mod._snapshot
 
 local Color = Color
@@ -63,7 +64,7 @@ local MISSING_TOUGHNESS_EPSILON = 0.5
 local ARCHETYPE_CRYPTIC = "cryptic"
 
 --- Archetypes with a sharing talent: the talent's buff template, its id in the profile's talents,
--- the meter title and the burst flash text. Tracked archetypes without an entry (and builds without
+-- the meter title and, where a restore is shown as a flash, its text. Tracked archetypes without an entry (and builds without
 -- the talent) get mission statistics but no meter.
 local ARCHETYPES = {
     cryptic = {
@@ -78,6 +79,11 @@ local ARCHETYPES = {
         title_key = "hud_title_veteran",
         burst_key = "ctx_burst_share"
     },
+    dauntless = {
+        talent_buff = "dauntless_passive_toughness_sharing",
+        talent_id = "dauntless_passive_toughness_sharing",
+        title_key = "hud_title_dauntless"
+    }
 }
 
 --- Samples the context line shows a burst flash for (1.25 s).
@@ -878,7 +884,7 @@ end
 -- Following the bar every frame keeps a restore that damage undoes within the same quarter second,
 -- which a per-sample difference would net out. A frame in which maximum Toughness changed is
 -- skipped, so a raised cap (such as Duty and Honour's bonus Toughness) is not mistaken for a
--- replenish.
+-- replenish. The headroom module follows the same values, for the overflow of the discrete restores.
 HudElementOverflowMeter._track_bar_gain = function (self)
     local toughness_extension = self._ctx.toughness_extension
     local toughness_damage = toughness_extension:toughness_damage()
@@ -891,6 +897,8 @@ HudElementOverflowMeter._track_bar_gain = function (self)
 
     self._last_toughness_damage = toughness_damage
     self._last_max_toughness = max_toughness
+
+    Headroom.track(toughness_damage, max_toughness)
 end
 
 --- Returns and clears what the bar gained since the last sample.
@@ -968,7 +976,7 @@ HudElementOverflowMeter._sample = function (self)
     for i = 1, #adapters do
         local adapter = adapters[i]
 
-        if adapter.is_active(ctx) then
+        if adapter.is_active(ctx) and not pulses.is_refused(adapter.replenish_reason) then
             total_rate = total_rate + adapter.estimate_per_second(ctx)
         end
     end
@@ -1035,7 +1043,7 @@ HudElementOverflowMeter._sample = function (self)
             for i = 1, #adapters do
                 local adapter = adapters[i]
 
-                if adapter.is_active(ctx) then
+                if adapter.is_active(ctx) and not pulses.is_refused(adapter.replenish_reason) then
                     local amount = adapter.estimate_per_second(ctx) * max_toughness * replenish_multiplier * SAMPLE_INTERVAL
 
                     debug_truth.record_mod(debug_truth.adapter_label(adapter.name), amount, amount)
@@ -1100,18 +1108,17 @@ HudElementOverflowMeter._sample_bar_gain = function (self)
     end
 
     local continuous_overflow = 0
+    local replenish_multiplier = 1
+    local stat_buffs = buff_extension.stat_buffs and buff_extension:stat_buffs()
+
+    if stat_buffs then
+        replenish_multiplier = (stat_buffs.toughness_replenish_modifier or 1) * (stat_buffs.toughness_replenish_multiplier or 1)
+    end
 
     if is_full then
         local continuous_fraction = pulses.active_continuous_fraction()
 
         if continuous_fraction > 0 then
-            local replenish_multiplier = 1
-            local stat_buffs = buff_extension.stat_buffs and buff_extension:stat_buffs()
-
-            if stat_buffs then
-                replenish_multiplier = (stat_buffs.toughness_replenish_modifier or 1) * (stat_buffs.toughness_replenish_multiplier or 1)
-            end
-
             local continuous_per_second = continuous_fraction * max_toughness * replenish_multiplier
 
             continuous_overflow = continuous_per_second * SAMPLE_INTERVAL
@@ -1154,7 +1161,7 @@ HudElementOverflowMeter._sample_bar_gain = function (self)
     if sharing then
         self:_update_burst_flash(burst_share, allies, ally_multiplier)
 
-        local nominal_ceiling = sources.available_max_fraction(ctx) * max_toughness * share_fraction * ally_multiplier
+        local nominal_ceiling = sources.available_max_fraction(ctx) * max_toughness * replenish_multiplier * share_fraction * ally_multiplier
 
         self._estimator:sample(is_full, bar_gain > 0, continuous_offered_per_second, pulse_offered_per_second, nominal_ceiling, allies, allies_missing)
     end
