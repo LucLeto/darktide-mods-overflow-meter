@@ -180,6 +180,22 @@ run(1, 1 / 60)
 check("nothing while the mod is disabled", near(Stats.overflowed - before, 0), Stats.overflowed - before)
 mod.is_enabled = real_is_enabled
 
+-- In an Expedition's danger zone the game keeps updating the element for a dead player while the body is there.
+check("registered for the danger zone and for a living player", table.concat(W.hud_def.visibility_groups, ",") == "player_in_danger_zone,alive")
+visible = true
+run(1.5, 1 / 60)
+check("a living player sees the meter", mod._hud_element._widgets_by_name.meter.content.visible == true)
+HEALTH_ALIVE[unit] = false
+before = Stats.overflowed
+run(0.5, 1 / 60)
+check("a dead player does not, while the body is there", mod._hud_element._widgets_by_name.meter.content.visible == false)
+check("nothing is tracked for a body", near(Stats.overflowed - before, 0), Stats.overflowed - before)
+HEALTH_ALIVE[unit] = nil
+run(1.5, 1 / 60)
+check("a new life shows it again", mod._hud_element._widgets_by_name.meter.content.visible == true)
+visible = false
+run(0.5, 1 / 60)
+
 ALIVE[unit] = nil
 before = Stats.overflowed
 run(1, 1 / 60)

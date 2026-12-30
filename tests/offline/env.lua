@@ -69,6 +69,8 @@ return function (root)
     }
 
     ALIVE = {}
+    -- A unit that exists lives, until a test sets it to false here: a dead player's body stays for a while.
+    HEALTH_ALIVE = setmetatable({}, { __index = function (_, unit) return ALIVE[unit] end })
 
     W.game_mode_name = "coop_complete_objective"
     W.game_mode_state = "running"

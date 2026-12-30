@@ -29,7 +29,6 @@ local function eq(name, got, want)
 end
 
 -- ---------------------------------------------------------------------------- world
-HEALTH_ALIVE = {}
 
 local nearby = {}
 local searches = 0
@@ -563,7 +562,7 @@ eq("Strength in Congregation: alone", counted(function () end), 0)
 
 build({ [Sources.sanctified_buff_name] = 1 }, {})
 nearby = { enemy({ holy = 1 }), enemy({ flamer_assault = 3 }), enemy(), enemy({ holy = 1 }) }
-HEALTH_ALIVE[nearby[4]] = nil
+HEALTH_ALIVE[nearby[4]] = false
 step(4)
 eq("Sanctified Restoration: two living burning enemies", counted(function () end), 3 / 4)
 

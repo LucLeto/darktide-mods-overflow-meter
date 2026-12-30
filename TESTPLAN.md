@@ -125,6 +125,13 @@ Combine this with steps 1–4 by equipping these weapons:
 
 A short Psykanium session per weapon is enough. Blessings show up in the comparison as `<nil> part: mod source=blessing`.
 
+## 5a. Danger zones in Expeditions (#27)
+
+**Status: fixed on 2026-12-30, offline only so far.**
+
+- Psykanium, with a build that shows the meter: force the danger zone for ten seconds (the snippet is in the issue). The meter stays visible and keeps updating.
+- An Expedition, when it happens: the meter stays visible near the landing Valkyrie, and disappears when you die there.
+
 ## 6. Multiplayer, ideally with a modded teammate
 
 **Status: open.**
