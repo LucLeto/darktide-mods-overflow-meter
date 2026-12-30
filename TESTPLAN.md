@@ -2,7 +2,7 @@
 
 Chronological test plan for the `integration-15-21` build. Status as of 2026-12-30.
 
-**New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran, 23 of 23 trials passed.
+**New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
 **Fixed on 2026-12-29, offline only.** The runner can confirm the first two; the others are part of the steps named.
 - several talents on one kill with a partly full bar (all classes): overflow was too low
@@ -29,11 +29,15 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 
 ## 1. Skitarius: find what's missing
 
-**Status: two Psykanium runs done (2026-11-18).**
+**Status: two Psykanium runs done (2026-11-18); the runner's `single` and `multi` plans passed (2026-12-30, 22 of 22 trials).**
 - The second run was 7.9 % low. Every discrete source now matches the game's count and amount, including Voltaic Restoration, Data Sensor Protocol and Invigorating Overload, which are now modelled.
 - The main gap, Auto-Repair Doctrines' time at full, came from the meter not sampling while a menu, Tab or a wheel hid it. Fixed in `b871861`, together with Replenished now counted every frame.
 - Confirmed on game version 1.14.3 (runs of 2026-12-23 and 2026-12-25): Auto-Repair's time at full matches (595.2 s against 595.0 s, 491.9 s against 492.0 s).
-- **Next:** the runner's `single` and `multi` plans, then the Replenished figure with a moving bar (it was 0.8 % and 4.8 % low in those runs).
+- The runner matched in count and amount: the melee kill with Slaughter Protocol, Flensing Protocols, Servo-Core Recharge Engine, Binary Ballistics Protocol and Auto-Repair Doctrines. The largest overflow error of one kill was 0.6.
+- Free play in a fresh session (2026-12-30, 16 minutes): all 627 single restores matched in count and amount, including Confident Strike, Data Sensor Protocol, Voltaic Restoration, Voltaic Overcharge and Invigorating Overload. Auto-Repair's time at full was exact (689.2 s).
+  - Overflowed was 1.7 % low (11,507 against 11,708). The game counts 244 for four revives, which it books as a full bar each; the mod does not. Without them it is 0.4 % high.
+  - Replenished was 2.4 % low (7,665 against 7,853). Cause: a hit and a restore in the same frame, of which the bar only shows the net change. `tests/ingame/bar_probe.lua` confirmed it in the Sister Novitiate's session: 188.9 of 188.9 missing. The README names this limit; clients are not told how much Toughness a hit took.
+- **Next:** nothing the Psykanium can show.
 
 The original step:
 - Psykanium: your usual build, with as many Toughness talents as you can fit:
@@ -45,12 +49,12 @@ The original step:
 
 ## 2. Veteran: the #21 fix and the Catch a Breath shortfall
 
-**Status: the runner's `single` and `multi` plans passed (2026-12-30, 23 of 23 trials).**
+**Status: the runner's `single`, `multi` and `hand` plans passed (2026-12-30).** The player's own kills gave the same result as the scripted ones. In one of the 11 `hand` trials the enemy never died from a melee hit; the figures matched there too.
 - Matched in count and amount: the melee kill itself, Out for Blood, Confirmed Kill with several of its regenerations running at once, and Catch a Breath.
 - Not covered: Exhilarating Takedown (needs a ranged weakspot kill), Target Down!, Executioner's Stance, Voice of Command and On Your Toes.
 - Overflow was exact at full and well below full. With a partly full bar it was up to 1.3 low per kill.
 - Known and one-sided: when regeneration fills the bar, the meter counts up to one quarter-second sample too much. In these short trials that made Overflowed 2.5 % high.
-- **Next:** the `hand` plan, then the builds below for what the runner cannot trigger.
+- **Next:** the builds below for what the runner cannot trigger.
 
 - Psykanium, build A: Executioner's Stance, Catch a Breath, Confirmed Kill, Out for Blood, Exhilarating Takedown.
 - Psykanium, build B: Voice of Command, On Your Toes, Target Down!.
@@ -80,7 +84,10 @@ The original step:
 
 ## 4a. Sister Novitiate: everything is new
 
-**Status: open.**
+**Status: the Psykanium part is done (2026-12-30).** The runner's `first`, `single` and `multi` plans passed, 23 of 23 trials with no deviation. In free play every single restore matched in amount, regeneration at full was within 0.5 %, and Overflowed was 0.2 % high without the five revives.
+- Covered: melee kill, Punishing Shot, Restored by Violence, Catechism of Repulsion, Expert Duellist, Invigorating Lashes, Emboldened by Persecution, Unburdened, Sanctified Retribution, Hardened Warrior, Effort Brings Reward, Sanctified Restoration. The build's blessings (Confident Strike, Born in Blood, Gloryhunter) matched as one sum; the game does not log them apart.
+- The meter showed *Shared Boon* and *Ready*.
+- **Next:** allies in Coherency (Sharing, Strength in Congregation), Revitalising Aura in a mission, the Mace of the Righteous, and one mission as a client.
 
 - Psykanium, with bots in Coherency: the meter shows *Shared Boon*, switches between Ready and Sharing, and never shows Inactive. Without Shared Boon there is no meter, but the statistics run.
 - Psykanium: compare every `dauntless_talent:<talent>` line with the game's figure. Take Expert Duellist, Restored by Violence, the Neural Whip with Invigorating Lashes and a Mace of the Righteous with Slow and Steady at least once. The whip appears as `dauntless_whip`, melee kills as `melee_kill`, and Slow and Steady under `<nil>` as `source=blessing`.
