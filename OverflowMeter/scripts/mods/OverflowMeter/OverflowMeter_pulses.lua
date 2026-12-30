@@ -3,8 +3,8 @@
 -- cannot move, so discrete restores are inferred from client-side events: local attack reports
 -- (melee kills, Servo-Core Recharge Engine weakspot kills, Flensing Protocols Elite and
 -- Specialist kills, Voltaic Overcharge hits), weapon blessing procs, the Voltaic Emitter ability,
--- Voltaic Restoration's restore on every combat ability use, Data Sensor Protocol's restore when
--- the Skitarius takes health damage, and Invigorating Overload's restore when the overload
+-- Voltaic Restoration's restore on every combat ability use, Data Sensor Protocol's restore when its
+-- buff activates for a hit on the Skitarius, and Invigorating Overload's restore when the overload
 -- keystone triggers. Each restore becomes a fraction of maximum Toughness and is queued for the
 -- HUD element, which drains the queues every sample. `pending_fraction` holds restores that
 -- landed at full and is shared as a one-sample pulse; `pending_burst_fraction` holds Voltaic
@@ -19,13 +19,27 @@
 -- full, which decides what Power Overflow shares, is read from the bar at the event. Restores the game
 -- refuses (knocked down, standing in fire or gas) count for neither.
 --
+-- Data Sensor Protocol is one buff with one cooldown for everyone in Coherency, and it restores whoever
+-- was hit. When it activates for a teammate, the Skitarius gets nothing, and nothing is counted. When
+-- hosting, the game's own replenish call says who was restored, and how much was missing. A client sees
+-- only the activation, so there it counts when the own health drops around the same time.
+--
+-- The server leaves the enemy out of most kill reports of the Servo-Skull. A client was told of that death
+-- before, so for Flensing Protocols it matches every kill report, also a teammate's, with the closest death.
+--
+-- Three errors remain on a client. When a teammate's hit activates Data Sensor Protocol and the Skitarius
+-- loses health at nearly the same moment, the restore is counted as the own one. When the own hit is healed
+-- before the health is read, its restore is missed. And when the Skitarius and a teammate kill with the same
+-- damage profile in nearly the same direction at the same moment, as burning does, and both reports come
+-- without the enemy, one's Elite can pass for the other's.
+--
 -- After a misprediction the client re-simulates the local unit's last frames and queues its
 -- ability and sweep events again; those are ignored, as they were counted the first time.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses`. `on_proc_active`,
--- `on_proc_event` and `on_attack_result` are called from the shared hooks in `OverflowMeter.lua`;
--- the Voltaic Emitter hook is registered here. `set_context` enables it for the local player's
--- unit, and it ignores every event while disabled.
+-- `on_proc_event`, `on_attack_result`, `on_minion_set_dead` and `on_replenish_percentage` are called from the
+-- shared hooks in `OverflowMeter.lua`; the hook on the Voltaic Emitter is registered here.
+-- `set_context` enables it for the local player's unit, and it ignores every event while disabled.
 -- module: OverflowMeter_pulses
 -- alias: Pulses
 -- author: LucLeto
@@ -40,6 +54,13 @@ local Blocked = mod._blocked_replenish
 local ScriptUnit = ScriptUnit
 local Managers = Managers
 local math_min = math.min
+local pairs = pairs
+local table_clear = table.clear
+    or function (t)
+        for k in pairs(t) do
+            t[k] = nil
+        end
+    end
 
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
@@ -49,12 +70,24 @@ local DEAD_STATE_NAME = "dead"
 --- Replenish reason of Voltaic Overcharge, the one restore here that the "except abilities" keywords let
 -- through.
 local REASON_ABILITY_SHOUT = "ability_shout"
+--- Replenish reason most Skitarii talents share.
+local REASON_TALENT = "cryptic_talent"
 --- Toughness fraction treated as full, matching the HUD element.
 local FULL_TOUGHNESS_EPSILON = 0.999
 local COMBAT_ABILITY_TYPE = "combat_ability"
 --- Health damage below which a change counts as none.
 local HEALTH_DAMAGE_EPSILON = 0.01
---- Timer value for "never happened", so the first trigger is never on cooldown.
+--- Longest time between Data Sensor Protocol's activation and the health drop that caused it, in seconds.
+-- The server sends them in different messages, up to a frame apart, so either can reach a client first.
+local DATA_SENSOR_WINDOW = 0.25
+--- Longest time between an enemy's death and the kill report that comes without the enemy, in seconds.
+-- Usually it is one server frame; a busy connection holds reports back longer.
+local LOST_VICTIM_TIME = 0.5
+--- How far apart the attack directions of a death and its kill report may be, squared: rounding on the way.
+local DIRECTION_TOLERANCE_SQUARED = 0.05 * 0.05
+--- How many deaths are kept for such reports: more than a crowd that dies while reports are held back.
+local NUM_RECENT_DEATHS = 64
+--- Timer value for "never happened".
 local NEVER = -math.huge
 
 --- TEMPORARY: labels of the counted sources for the solo-play comparison, matching the game's
@@ -71,9 +104,11 @@ local SOURCE_OVERLOAD = "cryptic_talent:cryptic_overload_keystone"
 
 --- Pulse state: the pending queues, the local Skitarius' unit, extensions and components,
 -- whether the build has the talent behind each pulse, and the triggers followed every frame: the
--- health damage and overload stacks last seen and when Data Sensor Protocol last restored.
+-- health damage and overload stacks last seen. For Data Sensor Protocol on a client also when the health
+-- last dropped, and when the buff activated without a drop so far.
 local Pulses = {
     enabled = false,
+    is_host = false,
     pending_fraction = 0,
     pending_burst_fraction = 0,
     pending_overflow = 0,
@@ -93,8 +128,42 @@ local Pulses = {
     has_overload_restore = false,
     last_health_damage = 0,
     last_overload_stacks = 0,
-    last_data_sensor_t = NEVER
+    health_drop_t = NEVER,
+    data_sensor_t = NEVER
 }
+
+--- The game's last call for Data Sensor Protocol on the Skitarius' own unit, seen only when hosting: when
+-- it came, the scaled fraction, the Toughness it asked for, its overflow, and whether the bar was full.
+-- The activation right after it tells whether the own buff made the call.
+local data_sensor_call = {
+    t = NEVER,
+    fraction = 0,
+    wanted = 0,
+    excess = 0,
+    was_full = false
+}
+
+--- The last enemy deaths on a client that no kill report named, a ring: when, the damage profile that killed,
+-- the attack direction, and whether the enemy was an Elite or a Specialist. Lesser enemies are kept as well, so
+-- their reports find their own death and not an Elite's nearby. `next_death` is the oldest entry, which the next
+-- death overwrites.
+local recent_deaths = {}
+local next_death = 1
+
+for i = 1, NUM_RECENT_DEATHS do
+    recent_deaths[i] = {
+        t = NEVER,
+        damage_profile_name = "",
+        x = 0,
+        y = 0,
+        z = 0,
+        is_elite_or_special = false
+    }
+end
+
+--- Enemies on a client whose kill report named them. They become ragdolls later, and by then their kill is
+-- settled, so that death must not stand in for another report.
+local reported_victims = {}
 
 -- ----------------------------------------------------------------------------
 -- Context and queues
@@ -148,6 +217,23 @@ local function _health_damage()
     return health_extension and health_extension.damage_taken and health_extension:damage_taken() or 0
 end
 
+--- Keeps the game's call for Data Sensor Protocol; defined with the other events.
+local _on_replenish_percentage
+
+--- Forgets what only makes sense for the current unit and mission: Data Sensor Protocol's activation, call
+-- and health drop, the recent deaths and the reported victims.
+local function _forget_events()
+    Pulses.health_drop_t = NEVER
+    Pulses.data_sensor_t = NEVER
+    data_sensor_call.t = NEVER
+
+    for i = 1, NUM_RECENT_DEATHS do
+        recent_deaths[i].t = NEVER
+    end
+
+    table_clear(reported_victims)
+end
+
 --- Enables the module for the local player's unit and caches its extensions, components and
 -- talent flags. The HUD element calls it again every second while supported, so the blessings, the
 -- headroom and the triggers only restart when the module was disabled or the unit changed.
@@ -159,6 +245,9 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     local same_unit = Pulses.enabled and Pulses.unit == unit
 
     Pulses.enabled = true
+    Pulses.is_host = buff_extension._is_server and true or false
+    -- Only a host's replenish calls tell anything here, so a client does not follow them.
+    Pulses.on_replenish_percentage = Pulses.is_host and _on_replenish_percentage or nil
     Pulses.unit = unit
     Pulses.buff_extension = buff_extension
     Pulses.toughness_extension = toughness_extension
@@ -184,7 +273,8 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
 
         Pulses.last_health_damage = _health_damage()
         Pulses.last_overload_stacks = _overload_stacks()
-        Pulses.last_data_sensor_t = NEVER
+
+        _forget_events()
     end
 
     Blessings.refresh(buff_extension, Sources, unit_data_extension)
@@ -196,6 +286,8 @@ Pulses.disable = function()
     Headroom.stop()
 
     Pulses.enabled = false
+    Pulses.is_host = false
+    Pulses.on_replenish_percentage = nil
     Pulses.pending_fraction = 0
     Pulses.pending_burst_fraction = 0
     Pulses.pending_overflow = 0
@@ -215,7 +307,8 @@ Pulses.disable = function()
     Pulses.has_overload_restore = false
     Pulses.last_health_damage = 0
     Pulses.last_overload_stacks = 0
-    Pulses.last_data_sensor_t = NEVER
+
+    _forget_events()
 end
 
 -- ----------------------------------------------------------------------------
@@ -237,7 +330,20 @@ Pulses.is_refused = function(reason)
     return Blocked.is_blocked(Pulses.character_state_component, Pulses.assisted_state_input_component, Pulses.buff_extension, reason)
 end
 
---- Adds a restore's overflow to the statistics.
+--- Adds one counted restore's overflow to the statistics.
+-- string: source TEMPORARY label of the source
+-- number: wanted what the restore asked for, in Toughness points
+-- number: excess its overflow in Toughness points
+local function _record_overflow(source, wanted, excess)
+    Pulses.pending_overflow = Pulses.pending_overflow + excess
+
+    -- TEMPORARY: per-source figures for the solo-play comparison.
+    if mod._debug_truth then
+        mod._debug_truth.record_mod(source, wanted, excess)
+    end
+end
+
+--- Works out a restore's overflow and adds it to the statistics.
 -- number: fraction restore as a fraction of maximum Toughness
 -- string: source TEMPORARY label of the source
 -- ?bool: before_applied true when the restore is seen before the game applies it
@@ -251,18 +357,26 @@ local function _accumulate_overflow(fraction, source, before_applied)
     local wanted = fraction * toughness_extension:max_toughness()
     local excess = Headroom.take(wanted, before_applied)
 
-    Pulses.pending_overflow = Pulses.pending_overflow + excess
+    _record_overflow(source, wanted, excess)
 
     -- TEMPORARY: per-source figures for the solo-play comparison.
-    local debug_truth = mod._debug_truth
-
-    if debug_truth then
-        debug_truth.record_mod(source, wanted, excess)
-
-        if not before_applied then
-            debug_truth.record_headroom(source, wanted, toughness_extension:toughness_damage(), excess)
-        end
+    if mod._debug_truth and not before_applied then
+        mod._debug_truth.record_headroom(source, wanted, toughness_extension:toughness_damage(), excess)
     end
+end
+
+--- Scales a restore by the replenish stat buffs, as the game does for restores that use stat buffs.
+-- number: fraction restore as a fraction of maximum Toughness
+-- treturn: number
+local function _with_stat_buffs(fraction)
+    local buff_extension = Pulses.buff_extension
+    local stat_buffs = buff_extension and buff_extension.stat_buffs and buff_extension:stat_buffs()
+
+    if not stat_buffs then
+        return fraction
+    end
+
+    return fraction * (stat_buffs.toughness_replenish_modifier or 1) * (stat_buffs.toughness_replenish_multiplier or 1)
 end
 
 --- Records a restore the game does not refuse: its overflow always, and the restore itself when it
@@ -283,12 +397,7 @@ local function _add_pulse(fraction, apply_replenish_stat_buffs, as_burst, source
     end
 
     if apply_replenish_stat_buffs then
-        local buff_extension = Pulses.buff_extension
-        local stat_buffs = buff_extension and buff_extension.stat_buffs and buff_extension:stat_buffs()
-
-        if stat_buffs then
-            fraction = fraction * (stat_buffs.toughness_replenish_modifier or 1) * (stat_buffs.toughness_replenish_multiplier or 1)
-        end
+        fraction = _with_stat_buffs(fraction)
     end
 
     _accumulate_overflow(fraction, source, before_applied)
@@ -327,8 +436,8 @@ local function _add_melee_kill_pulse()
     end
 end
 
---- Returns whether the last health damage left the Skitarius standing. The game skips Data Sensor
--- Protocol for a hit that kills or knocks down, and the health shows that before the character state.
+--- Returns whether the last health damage left the Skitarius standing. A hit that kills or knocks down
+-- never activates Data Sensor Protocol, and the health shows that before the character state.
 -- treturn: bool
 local function _survived_damage()
     local component = Pulses.character_state_component
@@ -342,12 +451,54 @@ local function _survived_damage()
     return not health_extension.current_health or health_extension:current_health() > 0
 end
 
---- Follows the two restores no event announces; the HUD element calls it every frame, after it read the
--- bar, so they are seen while the bar's rise can still be told apart.
--- Data Sensor Protocol restores 25 % when the Skitarius takes health damage and lives, at most
--- once per its cooldown; the cooldown starts with the restore. Invigorating Overload restores
--- 20 % when the overload keystone triggers. The trigger is the only thing that removes the stacks
--- the keystone built, all at once, and leaves its base stack, so any drop with the base stack
+--- Records Data Sensor Protocol's activation. When hosting, the game's call right before it tells whether
+-- the Skitarius was restored. On a client the health decides: it dropped shortly before, or `update` waits
+-- for the drop. A teammate's hit has neither, and restores the teammate.
+local function _on_data_sensor_active()
+    local now = _now()
+
+    if Pulses.is_host then
+        if data_sensor_call.t == now then
+            data_sensor_call.t = NEVER
+
+            _record_overflow(SOURCE_DATA_SENSOR, data_sensor_call.wanted, data_sensor_call.excess)
+
+            if data_sensor_call.was_full then
+                Pulses.pending_fraction = Pulses.pending_fraction + data_sensor_call.fraction
+            end
+        end
+    elseif now - Pulses.health_drop_t <= DATA_SENSOR_WINDOW then
+        _add_pulse(Sources.data_sensor_fraction, true, false, SOURCE_DATA_SENSOR)
+    else
+        Pulses.data_sensor_t = now
+    end
+end
+
+--- Follows the health for Data Sensor Protocol on a client: when it last dropped in a hit the Skitarius
+-- survived, and whether an activation was waiting for that drop.
+local function _follow_health()
+    local health_damage = _health_damage()
+
+    if health_damage > Pulses.last_health_damage + HEALTH_DAMAGE_EPSILON and _survived_damage() then
+        local now = _now()
+
+        if now - Pulses.data_sensor_t <= DATA_SENSOR_WINDOW then
+            Pulses.data_sensor_t = NEVER
+
+            _add_pulse(Sources.data_sensor_fraction, true, false, SOURCE_DATA_SENSOR)
+        else
+            Pulses.health_drop_t = now
+        end
+    end
+
+    Pulses.last_health_damage = health_damage
+end
+
+--- Follows what no event tells; the HUD element calls it every frame, after it read the bar, so a restore is
+-- seen while the bar's rise can still be told apart.
+-- On a client that is the health, for Data Sensor Protocol. On every machine it is Invigorating Overload,
+-- which restores 20 % when the overload keystone triggers. The trigger is the only thing that removes the
+-- stacks the keystone built, all at once, and leaves its base stack, so any drop with the base stack
 -- still there is one; kills later in the same sweep can already have added new stacks. The game
 -- refuses both restores while knocked down or under a refusing keyword.
 Pulses.update = function()
@@ -355,20 +506,8 @@ Pulses.update = function()
         return
     end
 
-    if Pulses.has_data_sensor then
-        local health_damage = _health_damage()
-
-        if health_damage > Pulses.last_health_damage + HEALTH_DAMAGE_EPSILON then
-            local now = _now()
-
-            if now >= Pulses.last_data_sensor_t + Sources.data_sensor_cooldown and _survived_damage() then
-                Pulses.last_data_sensor_t = now
-
-                _add_pulse(Sources.data_sensor_fraction, true, false, SOURCE_DATA_SENSOR)
-            end
-        end
-
-        Pulses.last_health_damage = health_damage
+    if Pulses.has_data_sensor and not Pulses.is_host then
+        _follow_health()
     end
 
     if Pulses.has_overload_restore then
@@ -424,7 +563,30 @@ local function _is_resimulating()
     return unit_data_extension and unit_data_extension.is_resimulating or false
 end
 
---- Records a weapon blessing proc of the local player.
+--- Keeps the game's call for Data Sensor Protocol on the Skitarius' own unit; `set_context` installs it as
+-- `on_replenish_percentage` when hosting. The call comes just before the game applies the restore, so the
+-- bar shows the hit and not yet the restore. It is no proof alone, because another Skitarius' talent makes
+-- the same one: the activation that follows counts it.
+-- param: unit local player unit
+-- ?number: fixed_percentage requested fraction of maximum Toughness
+-- ?bool: ignore_stat_buffs whether the request ignores stat buffs
+-- ?string: reason replenish reason
+_on_replenish_percentage = function(unit, fixed_percentage, ignore_stat_buffs, reason)
+    if reason ~= REASON_TALENT or fixed_percentage ~= Sources.data_sensor_fraction or Pulses.is_refused(reason) then
+        return
+    end
+
+    local fraction = _with_stat_buffs(fixed_percentage)
+    local wanted = fraction * Pulses.toughness_extension:max_toughness()
+
+    data_sensor_call.t = _now()
+    data_sensor_call.fraction = fraction
+    data_sensor_call.wanted = wanted
+    data_sensor_call.excess = Headroom.take(wanted, true)
+    data_sensor_call.was_full = _is_full()
+end
+
+--- Records a weapon blessing proc of the local player, or Data Sensor Protocol's activation.
 -- tab: buff_extension buff extension whose proc became active
 -- ?int: index index of the buff instance
 Pulses.on_proc_active = function(buff_extension, index)
@@ -434,6 +596,10 @@ Pulses.on_proc_active = function(buff_extension, index)
 
     local buff_instance = index and buff_extension._buffs_by_index[index]
     local template_name = buff_instance and buff_instance.template_name and buff_instance:template_name()
+
+    if template_name == Sources.data_sensor_talent_buff_name then
+        return _on_data_sensor_active()
+    end
 
     if not template_name or not Sources.weapon_toughness_proc_templates[template_name] then
         return
@@ -469,18 +635,101 @@ Pulses.on_proc_event = function(buff_extension, event, params)
     end
 end
 
+--- Returns whether a unit is an Elite or a Specialist.
+-- param: unit enemy unit
+-- treturn: bool
+local function _is_elite_or_special(unit)
+    local unit_data_extension = ScriptUnit.has_extension(unit, "unit_data_system")
+    local breed = unit_data_extension and unit_data_extension.breed and unit_data_extension:breed()
+    local tags = breed and breed.tags
+
+    return tags and (tags.elite or tags.special) and true or false
+end
+
+--- Returns whether a kill reported without its victim was an Elite or a Specialist, and forgets that death.
+-- The server leaves the victim out when the enemy already became a ragdoll, as for most kills of the
+-- Servo-Skull. A client was told of that death first, with the same damage profile and attack direction. It
+-- takes the closest direction, and among equal ones the oldest death.
+-- ?tab: damage_profile damage profile of the attack
+-- ?param: attack_direction direction of the attack
+-- treturn: bool
+local function _take_lost_victim(damage_profile, attack_direction)
+    if not damage_profile or not attack_direction then
+        return false
+    end
+
+    local damage_profile_name = damage_profile.name
+    local earliest_t = _now() - LOST_VICTIM_TIME
+    local x, y, z = attack_direction.x, attack_direction.y, attack_direction.z
+    local closest_death
+    local closest_distance_squared = DIRECTION_TOLERANCE_SQUARED
+    local index = next_death
+
+    for _ = 1, NUM_RECENT_DEATHS do
+        local death = recent_deaths[index]
+
+        if death.t >= earliest_t and death.damage_profile_name == damage_profile_name then
+            local dx, dy, dz = death.x - x, death.y - y, death.z - z
+            local distance_squared = dx * dx + dy * dy + dz * dz
+
+            if distance_squared < closest_distance_squared then
+                closest_death = death
+                closest_distance_squared = distance_squared
+            end
+        end
+
+        index = index % NUM_RECENT_DEATHS + 1
+    end
+
+    if not closest_death then
+        return false
+    end
+
+    closest_death.t = NEVER
+
+    return closest_death.is_elite_or_special
+end
+
+--- Returns whether a kill report is about an Elite or a Specialist. On a client it also settles that death, so
+-- it cannot stand in for another report.
+-- ?param: attacked_unit unit that was killed; nil when the report came without it
+-- ?tab: damage_profile damage profile of the attack
+-- ?param: attack_direction direction of the attack
+-- treturn: bool
+local function _settle_kill(attacked_unit, damage_profile, attack_direction)
+    if not attacked_unit then
+        return _take_lost_victim(damage_profile, attack_direction)
+    end
+
+    if not Pulses.is_host then
+        reported_victims[attacked_unit] = true
+    end
+
+    return _is_elite_or_special(attacked_unit)
+end
+
 --- Records the restores triggered by one of the local player's attack reports.
 -- Any Voltaic Overcharge explosion hit restores 1 %. A kill adds the base melee restore for melee
 -- kills, Servo-Core Recharge Engine for weakspot kills and Flensing Protocols for Elite and
--- Specialist kills. The arguments are those of `AttackReportManager.add_attack_result`.
+-- Specialist kills, the Servo-Skull's included. The arguments are those of
+-- `AttackReportManager.add_attack_result`.
 -- ?tab: damage_profile damage profile of the attack
--- param: attacked_unit unit that was hit
--- param: attacking_unit unit that attacked; only the local player's attacks count
+-- ?param: attacked_unit unit that was hit; nil on a client when the enemy already became a ragdoll
+-- ?param: attacking_unit unit that attacked; only the local player's attacks count
 -- bool: hit_weakspot whether a weakspot was hit
 -- string: attack_result `died` for a kill
 -- string: attack_type such as `melee` or `ranged`
 Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit, attack_direction, hit_world_position, hit_weakspot, damage, attack_result, attack_type, damage_efficiency, is_critical_strike)
-    if not Pulses.enabled or attacking_unit ~= Pulses.unit then
+    if not Pulses.enabled then
+        return
+    end
+
+    if attacking_unit ~= Pulses.unit then
+        -- Someone else's kill restores nothing, but its death must not stand in for an own report.
+        if attack_result == ATTACK_RESULT_DIED and Pulses.has_dissector_talent and not Pulses.is_host then
+            _settle_kill(attacked_unit, damage_profile, attack_direction)
+        end
+
         return
     end
 
@@ -502,14 +751,8 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
         _add_pulse(Sources.weakspot_kill_fraction, true, false, SOURCE_WEAKSPOT_KILL)
     end
 
-    if Pulses.has_dissector_talent and attacked_unit then
-        local unit_data_extension = ScriptUnit.has_extension(attacked_unit, "unit_data_system")
-        local breed = unit_data_extension and unit_data_extension.breed and unit_data_extension:breed()
-        local tags = breed and breed.tags
-
-        if tags and (tags.elite or tags.special) then
-            _add_pulse(Sources.dissector_kill_fraction, true, false, SOURCE_DISSECTOR)
-        end
+    if Pulses.has_dissector_talent and _settle_kill(attacked_unit, damage_profile, attack_direction) then
+        _add_pulse(Sources.dissector_kill_fraction, true, false, SOURCE_DISSECTOR)
     end
 end
 
@@ -543,9 +786,10 @@ local function _discharge_charges(action)
 end
 
 -- Voltaic Emitter use. With Voltaic Overcharge it restores 25 % per charge spent, queued as a
--- burst. The hook runs after `ActionAbilityBase.start` has consumed the charges.
+-- burst. The hook runs after `ActionAbilityBase.start` has consumed the charges. A start while the unit
+-- re-simulates is a re-run of the same use.
 mod:hook_safe(CLASS.ActionCrypticDischarge, "start", function(self, action_settings, t, time_scale, action_start_params)
-    if not Pulses.enabled or self._player_unit ~= Pulses.unit then
+    if not Pulses.enabled or self._player_unit ~= Pulses.unit or _is_resimulating() then
         return
     end
 
@@ -555,5 +799,35 @@ mod:hook_safe(CLASS.ActionCrypticDischarge, "start", function(self, action_setti
         _add_pulse(Sources.discharge_use_fraction * _discharge_charges(self), true, true, SOURCE_DISCHARGE_USE)
     end
 end)
+
+--- Takes in an enemy that died and becomes a ragdoll.
+-- A client keeps every death no report named for a moment, whoever killed the enemy, for Flensing Protocols:
+-- the Servo-Skull's kill report follows without its victim. When hosting, reports are seen as the game queues
+-- them, always with the victim.
+-- param: unit the enemy
+-- ?param: attack_direction direction of the attack that killed it
+-- ?string: damage_profile_name damage profile of that attack
+Pulses.on_minion_set_dead = function(unit, attack_direction, damage_profile_name)
+    if Pulses.is_host or not Pulses.has_dissector_talent or not attack_direction then
+        return
+    end
+
+    if reported_victims[unit] then
+        reported_victims[unit] = nil
+
+        return
+    end
+
+    local death = recent_deaths[next_death]
+
+    next_death = next_death % NUM_RECENT_DEATHS + 1
+
+    death.t = _now()
+    death.damage_profile_name = damage_profile_name
+    death.x = attack_direction.x
+    death.y = attack_direction.y
+    death.z = attack_direction.z
+    death.is_elite_or_special = _is_elite_or_special(unit)
+end
 
 return Pulses

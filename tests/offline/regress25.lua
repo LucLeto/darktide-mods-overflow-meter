@@ -36,6 +36,8 @@ end
 
 local P = F.make_player(W, archetype, { max = 120, damage = 60, tiers = tiers, rules = rules })
 
+P.components.inventory = { wielded_slot = "slot_primary" }
+
 mod.on_game_state_changed("enter", "StateGameplay")
 
 local settings = mod._settings
@@ -118,7 +120,16 @@ local function veteran_events(frame)
     end
     if frame == 200 then
         P.components.talent_resource.current_resource = 3
-        CLASS.ActionUnwield.start({ _player_unit = unit, _action_unwield_component = { slot_to_wield = "slot_secondary" }, _visual_loadout_extension = { weapon_template_from_slot = function () return { keywords = { "ranged" } } end } }, {}, W.t)
+        kill(F.enemy({}), "melee", false)
+
+        -- Older versions of the mod follow the unwield action, newer ones the event of the draw.
+        if CLASS.ActionUnwield.start then
+            CLASS.ActionUnwield.start({ _player_unit = unit, _action_unwield_component = { slot_to_wield = "slot_secondary" }, _visual_loadout_extension = { weapon_template_from_slot = function () return { keywords = { "ranged" } } end } }, {}, W.t)
+        end
+
+        CLASS.PlayerUnitBuffExtension.add_proc_event(P.buff, "on_wield", { previously_wielded_slot = "slot_primary", new_wielded_slot = "slot_secondary" })
+        CLASS.PlayerUnitBuffExtension.add_proc_event(P.buff, "on_wield_ranged", { previously_wielded_slot = "slot_primary" })
+        P.components.inventory.wielded_slot = "slot_secondary"
     end
     if frame == 250 then toughness.damage = 50 end
     if frame > 250 and frame <= 270 then heal(2) end

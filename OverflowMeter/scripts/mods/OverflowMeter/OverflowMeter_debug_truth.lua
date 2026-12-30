@@ -147,7 +147,6 @@ local BUCKET_5 = 0.05
 --- The Telekine Dome's reason, the buff it gives everyone inside, and the key the game's restores
 -- inside the local Psyker's own dome are summed under (not ally support).
 local DOME_REASON = "psyker_sphere"
-local DOME_BUFF_NAME = "psyker_boost_allies_in_sphere_buff"
 local OWN_DOME_REASON = "psyker_sphere_own"
 
 local Truth = {}
@@ -325,12 +324,8 @@ mod:hook_safe("PlayerUnitToughnessExtension", "_handle_procs", function (self, a
         local template_name = _restoring_template()
 
         key = reason .. ":" .. (template_name and (TEMPLATE_GROUPS[template_name] or template_name) or "?")
-    elseif reason == DOME_REASON then
-        local buff_extension = self._buff_extension
-
-        if buff_extension and buff_extension.has_buff_using_buff_template_with_owner and buff_extension:has_buff_using_buff_template_with_owner(DOME_BUFF_NAME, self._unit) then
-            key = OWN_DOME_REASON
-        end
+    elseif reason == DOME_REASON and mod._pulses_psyker.own_dome_share() > 0 then
+        key = OWN_DOME_REASON
     end
 
     local entry = reasons[key]

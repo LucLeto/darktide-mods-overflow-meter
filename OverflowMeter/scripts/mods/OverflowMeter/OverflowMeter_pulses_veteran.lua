@@ -2,11 +2,18 @@
 -- Born Leader shares 20 % of the wanted amount of every replenish. The HUD element measures what
 -- fills the replicated bar, which misses the part clamped at the cap and everything at full.
 -- This module infers that part from client-side events: kills in local attack reports (melee,
--- Out for Blood, Exhilarating Takedown, Confirmed Kill and Target Down!), weapon blessing procs,
--- Confident Strike's chained hits, Voice of Command and Infiltrate, and On Your Toes weapon swaps.
+-- Out for Blood, Exhilarating Takedown and Confirmed Kill), the death of the Focus Target (Target
+-- Down!), weapon blessing procs, Confident Strike's chained hits, Voice of Command and Infiltrate, and
+-- weapon draws (On Your Toes).
 -- It also models when the continuous at-full sources run (Executioner's Stance, Catch a Breath
 -- and Confirmed Kill's regeneration), because their server-side buffs are not reliably visible to
 -- the client.
+--
+-- Two sources depend on who runs the game session. When hosting, Target Down! follows the buff event the
+-- talent itself listens to; a client never gets that event and takes the attack report, the enemy's
+-- replicated death or the removal of its body, whichever comes first. Field Improvisation restores near a
+-- Medi-Pack on the server only and nothing about it reaches a client, so at full Toughness it is counted
+-- when hosting and missing otherwise.
 --
 -- The clamped excess needs the missing Toughness from just before the game applied the restore, which
 -- `OverflowMeter_headroom.lua` works out. What the weapon blessings restore comes from
@@ -18,8 +25,9 @@
 -- `pending_burst_overflow`, the shout's clamped excess. All are in Toughness points.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses_veteran`.
--- `on_proc_active`, `on_proc_event` and `on_attack_result` are called from the shared hooks in
--- `OverflowMeter.lua`; the combat ability, weapon swap and smart tag hooks are registered here.
+-- `on_proc_active`, `on_proc_event`, `on_attack_result`, `on_minion_set_dead` and `on_replenish_percentage`
+-- are called from the shared hooks in `OverflowMeter.lua`, `update` by the HUD element every frame; the
+-- combat ability and smart tag hooks are registered here.
 -- `set_context` enables it for the local player's unit, and it ignores every event while
 -- disabled.
 -- module: OverflowMeter_pulses_veteran
@@ -27,6 +35,7 @@
 -- author: LucLeto
 local mod = get_mod("OverflowMeter")
 local AttackSettings = require("scripts/settings/damage/attack_settings")
+local BuffSettings = require("scripts/settings/buff/buff_settings")
 local Sources = mod._sources_veteran
 local Headroom = mod._headroom
 local Blessings = mod._blessings
@@ -38,6 +47,19 @@ local Managers = Managers
 local ATTACK_RESULT_DIED = AttackSettings.attack_results.died
 local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
 local ATTACK_TYPE_RANGED = AttackSettings.attack_types.ranged
+
+local proc_events = BuffSettings.proc_events or {}
+local PROC_EVENT_WIELD = proc_events.on_wield or "on_wield"
+local PROC_EVENT_WIELD_RANGED = proc_events.on_wield_ranged or "on_wield_ranged"
+local PROC_EVENT_WIELD_MELEE = proc_events.on_wield_melee or "on_wield_melee"
+local PROC_EVENT_MINION_DEATH = proc_events.on_minion_death or "on_minion_death"
+
+local SLOT_MELEE = "slot_primary"
+local SLOT_RANGED = "slot_secondary"
+
+--- How long after a draw a client still hears of kills made before it, in seconds: a slow round trip to the
+-- server. A gun just drawn cannot strike a blow that soon.
+local REPORT_DELAY = 0.3
 
 --- TEMPORARY: labels of the counted sources for the solo-play comparison, matching the game's
 -- reason, or the reason and the buff template that restored where several talents share one.
@@ -51,14 +73,18 @@ local SOURCE_SHOUT = "ability_stance"
 local SOURCE_BLESSING = "blessing"
 --- Replenish reason of Executioner's Stance, which the "except abilities" keywords let through.
 local REASON_RANGED_STANCE = "veteran_ranged_stance"
+--- Replenish reason of a Medi-Pack that Field Improvisation improved.
+local REASON_PROXIMITY_HEAL = "proximity_heal"
 
 --- Pulse state.
 -- Besides the queues and the local Veteran's unit, extensions, components and talent flags, it holds
--- the modelled timers: when the stance ends, the last melee hit taken (Catch a Breath), the last On
--- Your Toes restore per side, and the enemy last tagged for Focus Target with the end of its 25 s
+-- whether this machine is the server, and what the models follow: when the stance ends, the last melee hit
+-- taken (Catch a Breath), which sides of Weapons Specialist hold stacks, when anything was last drawn and the
+-- last On Your Toes restore per side, and the enemy last tagged for Focus Target with the end of its 25 s
 -- window and the stacks the tag used up.
 local Pulses = {
     enabled = false,
+    is_host = false,
     pending_excess = 0,
     pending_burst_share = 0,
     pending_burst_overflow = 0,
@@ -80,8 +106,12 @@ local Pulses = {
     has_ranged_roamer_outlines = false,
     has_on_your_toes = false,
     has_target_down = false,
+    has_field_improvisation = false,
     stance_active_until = 0,
     catch_a_breath_last_hit_t = 0,
+    has_ranged_stacks = false,
+    has_melee_stacks = false,
+    last_wield_t = 0,
     last_ranged_wield_t = 0,
     last_melee_wield_t = 0,
     focus_target_unit = nil,
@@ -125,8 +155,9 @@ local function _has_special_rule(talent_extension, rule_name)
 end
 
 --- Enables the module for the local player's unit and caches its extensions and talent flags.
--- The HUD element calls it again every second while supported. The blessings and the headroom only
--- restart when the module was disabled or the unit changed; the modelled timers restart every time.
+-- The HUD element calls it again every second while supported. The blessings, the headroom and the
+-- weapons' stacks only restart when the module was disabled or the unit changed; the modelled timers
+-- restart every time.
 -- param: unit local player unit
 -- tab: buff_extension its buff extension
 -- tab: toughness_extension its toughness extension
@@ -135,6 +166,7 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     local same_unit = Pulses.enabled and Pulses.unit == unit
 
     Pulses.enabled = true
+    Pulses.is_host = buff_extension._is_server and true or false
     Pulses.unit = unit
     Pulses.buff_extension = buff_extension
     Pulses.toughness_extension = toughness_extension
@@ -157,10 +189,15 @@ Pulses.set_context = function(unit, buff_extension, toughness_extension, talent_
     Pulses.has_ranged_roamer_outlines = _has_special_rule(talent_extension, Sources.ranged_roamer_outlines_rule)
     Pulses.has_on_your_toes = _has_special_rule(talent_extension, Sources.on_your_toes_talent_rule)
     Pulses.has_target_down = _has_special_rule(talent_extension, Sources.target_down_talent_rule)
+    Pulses.has_field_improvisation = _has_talent_buff(talent_extension, Sources.field_improvisation_talent_buff_name)
 
     if not same_unit then
         Blessings.reset()
         Headroom.start(toughness_extension)
+
+        Pulses.has_ranged_stacks = false
+        Pulses.has_melee_stacks = false
+        Pulses.last_wield_t = 0
     end
 
     confirmed_kill_first, confirmed_kill_last = 1, 0
@@ -184,6 +221,7 @@ Pulses.disable = function()
     confirmed_kill_first, confirmed_kill_last = 1, 0
 
     Pulses.enabled = false
+    Pulses.is_host = false
     Pulses.pending_excess = 0
     Pulses.pending_burst_share = 0
     Pulses.pending_burst_overflow = 0
@@ -205,13 +243,25 @@ Pulses.disable = function()
     Pulses.has_ranged_roamer_outlines = false
     Pulses.has_on_your_toes = false
     Pulses.has_target_down = false
+    Pulses.has_field_improvisation = false
     Pulses.stance_active_until = 0
     Pulses.catch_a_breath_last_hit_t = 0
+    Pulses.has_ranged_stacks = false
+    Pulses.has_melee_stacks = false
+    Pulses.last_wield_t = 0
     Pulses.last_ranged_wield_t = 0
     Pulses.last_melee_wield_t = 0
     Pulses.focus_target_unit = nil
     Pulses.focus_target_until = 0
     Pulses.focus_target_stacks = 0
+end
+
+--- Returns whether the client is re-simulating the Veteran's last frames after a misprediction.
+-- treturn: bool
+local function _is_resimulating()
+    local unit_data_extension = Pulses.unit_data_extension
+
+    return unit_data_extension and unit_data_extension.is_resimulating or false
 end
 
 --- Returns whether the Veteran is disabled (for example netted or pounced).
@@ -463,6 +513,8 @@ end
 -- ----------------------------------------------------------------------------
 
 --- Returns the Weapons Specialist stacks from the replicated talent resource.
+-- The game keeps the stacks of each side apart and shows both in this one counter. It can still hold stacks
+-- that are spent, when the weapon was drawn after a grenade or an item.
 -- treturn: number
 local function _weapon_switch_stacks()
     local unit_data_extension = Pulses.unit_data_extension
@@ -495,6 +547,97 @@ local function _focus_target_stacks()
     return stacks
 end
 
+--- Records On Your Toes for the weapon drawn last, at most once in 3 s per side.
+-- bool: is_ranged whether that weapon is the ranged one
+-- ?bool: before_applied true when the draw is seen before the game applies the restore
+local function _add_on_your_toes_pulse(is_ranged, before_applied)
+    local drawn_t = Pulses.last_wield_t
+
+    if drawn_t <= (is_ranged and Pulses.last_ranged_wield_t or Pulses.last_melee_wield_t) + Sources.on_your_toes_cooldown then
+        return
+    end
+
+    if is_ranged then
+        Pulses.last_ranged_wield_t = drawn_t
+    else
+        Pulses.last_melee_wield_t = drawn_t
+    end
+
+    _add_pulse(Sources.on_your_toes_fraction, true, SOURCE_ON_YOUR_TOES, before_applied)
+end
+
+--- Takes in a drawn weapon, which spends its side's stacks and restores when there were any, as the game's
+-- Weapons Specialist does.
+-- The second event the ranged stance queues for its own draw finds none, nor does a draw that is run again,
+-- nor does taking the same weapon back in hand after a ladder or an interaction. The counter must show stacks
+-- as well, because a late report can note the wrong side (see `_charge_specialist`).
+-- bool: is_ranged whether the drawn weapon is the ranged one
+local function _on_your_toes(is_ranged)
+    local had_stacks
+
+    if is_ranged then
+        had_stacks = Pulses.has_ranged_stacks
+        Pulses.has_ranged_stacks = false
+    else
+        had_stacks = Pulses.has_melee_stacks
+        Pulses.has_melee_stacks = false
+    end
+
+    if had_stacks and _weapon_switch_stacks() > 0 then
+        _add_on_your_toes_pulse(is_ranged, true)
+    end
+end
+
+--- Notes which side of Weapons Specialist an own kill charges: the one of the weapon not in hand.
+-- Kills with anything else in hand charge none. A client may have drawn something else by the time it hears of
+-- the kill. A shot or a blow still tells which weapon it was, and if that kill's side is in hand by now, its
+-- draw has restored. Bleeding, fire and explosions tell nothing, so their side can be wrong then.
+-- string: attack_type attack type of the kill
+local function _charge_specialist(attack_type)
+    local inventory_component = Pulses.inventory_component
+    local wielded_slot = inventory_component and inventory_component.wielded_slot
+    local slot = wielded_slot
+
+    if not Pulses.is_host and _now() - Pulses.last_wield_t < REPORT_DELAY then
+        if attack_type == ATTACK_TYPE_MELEE then
+            slot = SLOT_MELEE
+        elseif attack_type == ATTACK_TYPE_RANGED then
+            slot = SLOT_RANGED
+        end
+    end
+
+    if slot == SLOT_MELEE then
+        if wielded_slot == SLOT_RANGED then
+            _add_on_your_toes_pulse(true)
+        else
+            Pulses.has_ranged_stacks = true
+        end
+    elseif slot == SLOT_RANGED then
+        if wielded_slot == SLOT_MELEE then
+            _add_on_your_toes_pulse(false)
+        else
+            Pulses.has_melee_stacks = true
+        end
+    end
+end
+
+--- Records Target Down! when the Focus Target died, whoever or whatever killed it.
+-- The enemy is forgotten, so a second sign of the same death counts nothing. Deaths are still reported after
+-- the Veteran's own body was removed, when its extensions can no longer be read.
+-- param: dead_unit enemy that died
+-- ?bool: before_applied true when the death is seen before the game applies the restore
+local function _add_target_down_pulse(dead_unit, before_applied)
+    if not Pulses.has_target_down or not dead_unit or dead_unit ~= Pulses.focus_target_unit or not ALIVE[Pulses.unit] then
+        return
+    end
+
+    Pulses.focus_target_unit = nil
+
+    if _now() < Pulses.focus_target_until then
+        _add_pulse(Sources.target_down_fraction_per_stack * Pulses.focus_target_stacks, false, SOURCE_TARGET_DOWN, before_applied)
+    end
+end
+
 -- ----------------------------------------------------------------------------
 -- Events
 -- ----------------------------------------------------------------------------
@@ -520,9 +663,13 @@ Pulses.on_proc_active = function(buff_extension, index)
 end
 
 --- Records what a buff event queued for the local player restores.
--- A finished melee sweep may give Confident Strike's restore and spent ammunition Inspiring Barrage's.
--- Both events come before the game applies the restore; while the unit re-simulates after a
--- misprediction they were counted the first time.
+-- A finished melee sweep may give Confident Strike's restore and spent ammunition Inspiring Barrage's. A
+-- drawn weapon may give On Your Toes', however it was drawn: by hand, by the ranged stance, during a stun or
+-- because something carried was dropped. The death of the Focus Target gives Target Down!'s; the game queues
+-- that event on the server only. All of them come before the game applies the restore.
+-- While the unit re-simulates after a misprediction they were counted the first time. Only draws are taken in
+-- again: a client hears of a stun late, so a draw out of it can happen in the re-run alone, and one that
+-- happened before finds its stacks spent.
 -- tab: buff_extension buff extension the event was queued for
 -- string: event proc event name
 -- ?tab: params event parameters
@@ -531,26 +678,76 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    local unit_data_extension = Pulses.unit_data_extension
+    if event == PROC_EVENT_WIELD or event == PROC_EVENT_WIELD_RANGED or event == PROC_EVENT_WIELD_MELEE then
+        if Pulses.has_on_your_toes then
+            local now = _now()
 
-    if unit_data_extension and unit_data_extension.is_resimulating then
+            -- A draw that is run again keeps its time, from which the cooldown counts.
+            if not _is_resimulating() or now - Pulses.last_wield_t >= REPORT_DELAY then
+                Pulses.last_wield_t = now
+            end
+
+            if event ~= PROC_EVENT_WIELD then
+                _on_your_toes(event == PROC_EVENT_WIELD_RANGED)
+            end
+        end
+
+        return
+    end
+
+    if _is_resimulating() then
+        return
+    end
+
+    if event == PROC_EVENT_MINION_DEATH then
+        _add_target_down_pulse(params and params.dying_unit, true)
+
         return
     end
 
     _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
 end
 
---- Records Target Down! when the Focus Target died, whoever killed it.
--- param: attacked_unit enemy that died
-local function _add_target_down_pulse(attacked_unit)
-    if not Pulses.has_target_down or not attacked_unit or attacked_unit ~= Pulses.focus_target_unit then
+--- Records a replenish the game asked for on the Veteran's unit: only Field Improvisation's.
+-- Medi-Packs restore on the server, so this only comes when hosting. One player with the talent improves them
+-- for the whole team; without the own talent the restore is a teammate's support, not the build's.
+-- param: unit unit being replenished
+-- ?number: fixed_percentage restore as a fraction of maximum Toughness
+-- ?bool: ignore_stat_buffs true when the restore ignores Toughness stat buffs
+-- ?string: reason replenish reason
+Pulses.on_replenish_percentage = function(unit, fixed_percentage, ignore_stat_buffs, reason)
+    if reason ~= REASON_PROXIMITY_HEAL or not Pulses.enabled or not Pulses.has_field_improvisation or unit ~= Pulses.unit then
         return
     end
 
-    Pulses.focus_target_unit = nil
+    _add_pulse(fixed_percentage, not ignore_stat_buffs, REASON_PROXIMITY_HEAL, true)
+end
 
-    if _now() < Pulses.focus_target_until then
-        _add_pulse(Sources.target_down_fraction_per_stack * Pulses.focus_target_stacks, false, SOURCE_TARGET_DOWN)
+--- Checks whether the Focus Target died without an attack report; the HUD element calls it every frame.
+-- A boss with the Combustion mark can burn to death without an attack, and one with a scripted death is never
+-- reported as `died`. A client sees both in the enemy's health extension, a scripted one seconds before the
+-- body goes. A despawned enemy has none any more and restores nothing.
+Pulses.update = function()
+    local focus_target_unit = Pulses.focus_target_unit
+
+    if not focus_target_unit or Pulses.is_host then
+        return
+    end
+
+    local health_extension = ScriptUnit.has_extension(focus_target_unit, "health_system")
+
+    if health_extension and not health_extension:is_alive() then
+        _add_target_down_pulse(focus_target_unit)
+    end
+end
+
+--- Takes in an enemy that died and becomes a ragdoll.
+-- When a client receives the Focus Target's death and removal in one frame, its health extension is gone
+-- before `update` can see it dead.
+-- param: unit the enemy
+Pulses.on_minion_set_dead = function(unit)
+    if not Pulses.is_host then
+        _add_target_down_pulse(unit)
     end
 end
 
@@ -572,8 +769,9 @@ end
 -- A melee attack on the Veteran restarts Catch a Breath's cooldown. On the Veteran's own kills it
 -- records the base melee restore, Out for Blood (any kill), Exhilarating Takedown (ranged
 -- weakspot kills), Confirmed Kill (Elite and Specialist kills, which also start a regeneration each),
--- and the stance refresh on highlighted kills. Target Down! restores whoever kills the Focus Target, 5 %
--- per Focus Target stack the tag used up, without stat buffs. The arguments are those of
+-- and the stance refresh on highlighted kills, and notes the Weapons Specialist side it charges. Target
+-- Down! restores whoever kills the Focus Target, 5 % per Focus Target stack the tag used up, without stat
+-- buffs; when hosting it follows its own event instead (see `on_proc_event`). The arguments are those of
 -- `AttackReportManager.add_attack_result`; every machine gets the reports of every player.
 -- ?tab: damage_profile damage profile of the attack
 -- param: attacked_unit unit that was hit
@@ -597,8 +795,7 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
     end
 
     if attacking_unit ~= unit then
-        -- Reports of teammates' kills keep coming after the Veteran's body was removed.
-        if ALIVE[unit] then
+        if not Pulses.is_host then
             _add_target_down_pulse(attacked_unit)
         end
 
@@ -652,7 +849,14 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
         end
     end
 
-    _add_target_down_pulse(attacked_unit)
+    if not Pulses.is_host then
+        _add_target_down_pulse(attacked_unit)
+    end
+
+    -- Last, because a draw this report is late for came after the kill's own restores.
+    if Pulses.has_on_your_toes then
+        _charge_specialist(attack_type)
+    end
 end
 
 -- ----------------------------------------------------------------------------
@@ -680,42 +884,12 @@ mod:hook_safe(CLASS.SmartTagSystem, "_create_tag_locally", function(self, tag_id
     Pulses.focus_target_until = _now() + Sources.target_down_tag_duration
 end)
 
---- Records an On Your Toes restore for drawing a weapon, as the game's Weapons Specialist does.
--- Needs Specialist stacks and honours the independent 3 s cooldown per side.
--- number: t gameplay time of the swap
--- bool: is_ranged the drawn weapon is a ranged weapon
--- bool: is_melee the drawn weapon is a melee weapon
-local function _on_your_toes(t, is_ranged, is_melee)
-    local stacks = _weapon_switch_stacks()
-
-    if stacks <= 0 then
-        return
-    end
-
-    local cooldown = Sources.on_your_toes_cooldown
-
-    if is_ranged and t > Pulses.last_ranged_wield_t + cooldown then
-        Pulses.last_ranged_wield_t = t
-
-        _add_pulse(Sources.on_your_toes_fraction, true, SOURCE_ON_YOUR_TOES)
-    elseif is_melee and t > Pulses.last_melee_wield_t + cooldown then
-        Pulses.last_melee_wield_t = t
-
-        _add_pulse(Sources.on_your_toes_fraction, true, SOURCE_ON_YOUR_TOES)
-    end
-end
-
--- The Veteran used a combat ability. Voice of Command and Infiltrate record a shout burst, and
--- the ranged stance opens the Executioner's Stance window. The stance draws the ranged weapon
--- itself without an unwield action, so the wielded slot is read before the original runs to
--- count that draw for On Your Toes.
-mod:hook(CLASS.ActionVeteranCombatAbility, "start", function(func, self, action_settings, t, time_scale, action_start_params)
-    local inventory_component = self._inventory_component
-    local wielded_slot_before = inventory_component and inventory_component.wielded_slot
-
-    func(self, action_settings, t, time_scale, action_start_params)
-
-    if not Pulses.enabled or self._player_unit ~= Pulses.unit then
+-- The Veteran used a combat ability. Voice of Command and Infiltrate record a shout burst, and the ranged
+-- stance opens the Executioner's Stance window. The stance draws the ranged weapon itself; On Your Toes
+-- counts that draw from its buff event (see `on_proc_event`). A start while the unit re-simulates is a
+-- re-run of the same use.
+mod:hook_safe(CLASS.ActionVeteranCombatAbility, "start", function(self, action_settings, t, time_scale, action_start_params)
+    if not Pulses.enabled or self._player_unit ~= Pulses.unit or _is_resimulating() then
         return
     end
 
@@ -727,61 +901,6 @@ mod:hook(CLASS.ActionVeteranCombatAbility, "start", function(func, self, action_
     elseif (class_tag == "ranger" or class_tag == "base") and Pulses.has_executioners_stance then
         Pulses.stance_active_until = t + _stance_duration()
     end
-
-    if Pulses.has_on_your_toes and tweak_data and tweak_data.wield_secondary_slot and wielded_slot_before and wielded_slot_before ~= "slot_secondary" then
-        _on_your_toes(t, true, false)
-    end
-end)
-
---- Returns whether an unwield action is drawing a ranged and/or a melee weapon.
--- tab: action the `ActionUnwield` instance
--- treturn: bool ranged
--- treturn: bool melee
-local function _wield_is_ranged_melee(action)
-    local component = action._action_unwield_component
-    local slot = component and component.slot_to_wield
-    local visual_loadout_extension = action._visual_loadout_extension
-
-    if not slot or not visual_loadout_extension or not visual_loadout_extension.weapon_template_from_slot then
-        return false, false
-    end
-
-    local weapon_template = visual_loadout_extension:weapon_template_from_slot(slot)
-    local keywords = weapon_template and weapon_template.keywords
-
-    if not keywords then
-        return false, false
-    end
-
-    local is_ranged, is_melee = false, false
-
-    for i = 1, #keywords do
-        local keyword = keywords[i]
-
-        if keyword == "ranged" then
-            is_ranged = true
-        elseif keyword == "melee" then
-            is_melee = true
-        end
-    end
-
-    return is_ranged, is_melee
-end
-
--- A weapon swap started (also covers `ActionUnwieldToPrevious`); records On Your Toes for the
--- weapon being drawn.
-mod:hook_safe(CLASS.ActionUnwield, "start", function(self, action_settings, t, time_scale, action_start_params)
-    if not Pulses.enabled or not Pulses.has_on_your_toes or self._player_unit ~= Pulses.unit then
-        return
-    end
-
-    local is_ranged, is_melee = _wield_is_ranged_melee(self)
-
-    if not is_ranged and not is_melee then
-        return
-    end
-
-    _on_your_toes(t, is_ranged, is_melee)
 end)
 
 return Pulses

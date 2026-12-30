@@ -38,8 +38,9 @@ local Pulses = mod._pulses
 
 -- Data Sensor Protocol grants two buffs, so the game keeps no tier for this one: the passive buff
 -- on the unit has to be enough.
+local SENSOR_INDEX = 9
 if with_talents then
-    P.buff:add(F.buff_instance("cryptic_ally_coherency_defenses_toughness"))
+    P.buff:add(F.buff_instance("cryptic_ally_coherency_defenses_toughness"), SENSOR_INDEX)
 end
 
 local health = { dmg = 0 }
@@ -137,6 +138,16 @@ unit.ext.unit_data_system.is_resimulating = true
 check("re-simulated ability use ignored", near(counted(ability_use), 0))
 unit.ext.unit_data_system.is_resimulating = false
 
+-- Voltaic Overcharge's restore on using Voltaic Emitter: a server correction runs the frames of that use again
+local function emitter_use()
+    CLASS.ActionCrypticDischarge.start({ _player_unit = unit, _talent_extension = { has_special_rule = function () return true end }, _ability_cost_at_start = 2, _buff_extension = P.buff }, {}, W.t)
+end
+
+check("Voltaic Emitter use counted", near(counted(emitter_use), 50))
+unit.ext.unit_data_system.is_resimulating = true
+check("the same use run again ignored", near(counted(emitter_use), 0))
+unit.ext.unit_data_system.is_resimulating = false
+
 P.components.character_state.state_name = "knocked_down"
 check("ability use while knocked down refused", near(counted(ability_use), 0))
 P.components.character_state.state_name = "walking"
@@ -146,21 +157,29 @@ check("ability use in fire refused", near(counted(ability_use), 0))
 P.buff.keywords.prevent_toughness_replenish = nil
 
 -- ------------------------------------------------------------ Data Sensor Protocol
+-- The game decides when it restores, and tells the client that the buff activated; this player is a
+-- client. The suite gaps_skitarius.lua runs the game's own code for this.
 local expected_sensor = with_talents and 25 or 0
-check("health damage: 25", near(counted(function () health.dmg = health.dmg + 10 end), expected_sensor))
+local function hit(activates)
+    health.dmg = health.dmg + 10
+    if activates then
+        CLASS.PlayerUnitBuffExtension._set_proc_active_start_time(P.buff, SENSOR_INDEX, W.t, false)
+    end
+end
+check("health damage: 25", near(counted(function () hit(true) end), expected_sensor))
 W.t = W.t + 5
-check("within the 15 s cooldown: nothing", near(counted(function () health.dmg = health.dmg + 10 end), 0))
+check("within the 15 s cooldown: nothing", near(counted(hit), 0))
 check("healing: nothing", near(counted(function () health.dmg = 0 end), 0))
 W.t = W.t + 15
 P.components.character_state.state_name = "dead"
-check("dead: nothing", near(counted(function () health.dmg = health.dmg + 10 end), 0))
+check("dead: nothing", near(counted(hit), 0))
 P.components.character_state.state_name = "walking"
-check("after the cooldown: 25 again", near(counted(function () health.dmg = health.dmg + 10 end), expected_sensor))
+check("after the cooldown: 25 again", near(counted(function () hit(true) end), expected_sensor))
 W.t = W.t + 16
 P.components.character_state.state_name = "knocked_down"
-check("knocked down: refused", near(counted(function () health.dmg = health.dmg + 10 end), 0))
+check("knocked down: refused", near(counted(function () hit(true) end), 0))
 P.components.character_state.state_name = "walking"
-check("the refused restore started the cooldown", near(counted(function () health.dmg = health.dmg + 10 end), 0))
+check("the refused restore started the cooldown", near(counted(hit), 0))
 
 -- ------------------------------------------------------------ Invigorating Overload
 local expected_overload = with_talents and 20 or 0
