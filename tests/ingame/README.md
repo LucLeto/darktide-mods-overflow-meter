@@ -4,7 +4,7 @@ Scripted, repeatable Toughness trials for Overflow Meter in the Psykhanium. Deve
 
 `ofm_runner.lua` spawns a passive enemy, sets your Toughness bar to a chosen missing amount, kills the enemy once through the game's own damage code, and compares the game's sums with the mod's for exactly that moment. Every run therefore has the same number of samples in the same bar states.
 
-**Status: works in the game. First run on 2026-12-30 (Veteran): `first`, `single` and `multi` passed, 23 of 23 trials.**
+**Status: works in the game. First runs on 2026-12-30: Veteran (`first`, `single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.**
 
 ## What one plan contains
 
@@ -45,6 +45,15 @@ From the repository root in Git Bash. `DT` is the path of `dt-cli.exe`.
 
 With `"hand"` you make the kills yourself when the chat asks for it. That run is the control: it shows whether scripted and real kills give the same figures.
 
+## Why Replenished is low: the bar probe
+
+`bar_probe.lua` is read-only. Send it once per game session, fight for a few minutes, then ask for its report. It splits what the meter missed into hits in the same frame, changes of the maximum, and the rest. In its first session (2026-12-30) hits in the same frame explained all of it.
+
+```sh
+"$DT" exec --stdin < tests/ingame/bar_probe.lua
+"$DT" exec 'return OFM_BAR.report()'
+```
+
 ## Known results to expect
 
 - With the build from before 2026-12-29: `multi` fails 2 of its 3 partly clamped kills (Overflowed too low when one kill triggers several talents), and the Veteran fails all 3 partly clamped kills (Overflowed too high).
@@ -52,7 +61,7 @@ With `"hand"` you make the kills yourself when the chat asks for it. That run is
 
 ## Side effects of a run
 
-- The session's totals in the meter, the scoreboards and the end report include the test kills and the runner's bar changes. Do not use such a session as a manual comparison.
+- The session's totals in the meter, the scoreboards and the end report include the test kills and the runner's bar changes. Do not use such a session as a manual comparison: `Replenished` comes out too low, because holding the bar undoes about 0.6 s of regeneration per trial.
 - Sharing your summary with teammates is switched off in memory during the run and comes back when you leave the Psykhanium. The saved setting is not changed.
 
 ## What it cannot show
