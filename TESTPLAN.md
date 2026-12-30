@@ -58,7 +58,8 @@ The original step:
 
 **Status: the runner's `single`, `multi` and `hand` plans passed (2026-12-30).** The player's own kills gave the same result as the scripted ones. In one of the 11 `hand` trials the enemy never died from a melee hit; the figures matched there too.
 - Matched in count and amount: the melee kill itself, Out for Blood, Confirmed Kill with several of its regenerations running at once, and Catch a Breath.
-- Not covered: Exhilarating Takedown (needs a ranged weakspot kill), Target Down!, Executioner's Stance, Voice of Command and On Your Toes.
+- Free play with the new build (2026-12-31): Target Down! (9 restores), Voice of Command (3), Out for Blood, Confirmed Kill and Catch a Breath matched in count and amount. Overflowed: 4,940 against 4,941.
+- Not covered: Exhilarating Takedown (needs a ranged weakspot kill), Executioner's Stance and On Your Toes.
 - Overflow was exact at full and well below full. With a partly full bar it was up to 1.3 low per kill.
 - Known and one-sided: when regeneration fills the bar, the meter counts up to one quarter-second sample too much. In these short trials that made Overflowed 2.5 % high.
 - **Next:** the builds below for what the runner cannot trigger.
@@ -76,7 +77,8 @@ The original step:
 
 **Status: open.**
 
-- With the build of 2026-12-30, at full Toughness and without a Toughness blessing: Psychic Leeching (`<nil>`), Soulstealer with the Purgatus staff's direct flames and the Blaze Force Sword's special (`talent_toughness_2`), Warp Expenditure with that sword's light special stuck in a tough enemy (`psyker_melee_toughness`), and standing in your own Telekine Dome (`psyker_sphere_own`). Calls and wanted must match.
+- Done in the Psykanium on 2026-12-30 with the new build: the runner's `single` and `multi` plans, 22 of 22 trials. Free play: the own Telekine Dome (2,185 ticks), Soulstealer (317 kills, many with the Purgatus staff's flames), Quietude and Mettle matched in count and amount, Warp Expenditure and Essence Harvest within the sampling. Overflowed was 0.1 % high without two revives.
+- Still open: Psychic Leeching (needs Empowered Psionics; `<nil>`), the Blaze Force Sword's special (`talent_toughness_2`, `psyker_melee_toughness`), Disrupt Destiny, Scrier's Gaze.
 
 - Psykanium, build A:
   - Warp Siphon with Essence Harvest, Quietude, Telekine Dome with Sanctuary, Mettle
@@ -91,7 +93,8 @@ The original step:
 - The runner found a bug: with a partly full bar, Overflowed was 1.1 to 2.2 too high per kill while Enemies Within, Enemies Without was ticking. Fixed in `OverflowMeter_headroom.lua`; tried in the running game, the error was 0 to 0.3.
 - Free play with the fix: melee kills, Vicious Offering, Second Wind, Fury of the Faithful, Stalwart and Enemies Within, Enemies Without matched in count and amount.
 - Overflowed was 4.7 % low. All of it is restores without a reason that the mod does not count (527); The Voice of Terra is the only known one in that build. Build B: Retributor's Stance and Invigorating Revelation exact, the same gap (308).
-- **Next, with the new build:** three full Choruses of Spiritual Fortitude at full Toughness and one below (`zealot_channel`), long bursts for The Voice of Terra (`<nil>`), Fury triggering twice (`fanatic_rage`). Got Your Back needs a solo mission with bots.
+- Build C with the new build (2026-12-30): Chorus of Spiritual Fortitude exact (1,176 restores), Stalwart exact, and the restores without a reason (The Voice of Terra, blessings, Prime Target) within 0.3 %. Overflowed over the whole session: 15,672 against 15,674.
+- **Next:** Got Your Back in a solo mission with bots, and one online mission for Stalwart's 50 % and Chorus as a client.
 
 
 - Real solo mission with Prime Target. Stand in fire or gas a few times on purpose; procs there must no longer count.
@@ -127,9 +130,8 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 ## 5a. Danger zones in Expeditions (#27)
 
-**Status: fixed on 2026-12-30, offline only so far.**
+**Status: fixed on 2026-12-30 and confirmed in the Psykanium with a forced danger zone (2026-12-31).** On a Veteran the meter was visible in all 40 readings of ten seconds, 39 of them in the game's `player_in_danger_zone` group, and the HUD went back to normal afterwards.
 
-- Psykanium, with a build that shows the meter: force the danger zone for ten seconds (the snippet is in the issue). The meter stays visible and keeps updating.
 - An Expedition, when it happens: the meter stays visible near the landing Valkyrie, and disappears when you die there.
 
 ## 6. Multiplayer, ideally with a modded teammate
