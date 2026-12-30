@@ -5,24 +5,36 @@
 -- one tick after, so the bar shows the first and not the others. On a client the report can come
 -- before the bar moves at all, or after it has moved for everything.
 --
--- So the bar is followed every frame, and two amounts are kept next to it:
+-- So the bar is followed every frame, and three amounts are kept next to it:
 --
 -- * `unshown`: what the counted restores filled and the bar does not show yet. The missing
 --   Toughness for the next restore is the bar's less this.
+-- * `expected`: the same for restores seen before the game applies them. Regeneration counted tick by
+--   tick is among them.
 -- * `credit`: what the bar rose without a counted restore to explain it. A restore that is reported
 --   after the game applied it takes its own rise back from here.
 --
--- A rise first settles `unshown`; only the rest becomes credit. Regeneration also raises the bar, so a
--- rise only counts as credit when it is larger than what regeneration can add in that time. The bar is
--- rarely ahead of a report on a client (3.5 % of the restores of a long mission), and then only briefly,
--- so credit is forgotten after `CREDIT_TIME`: otherwise a teammate's restore shortly before a kill would
--- pass for the kill's own. `unshown` is forgotten after one to two times `UNSHOWN_TIME`: by then the bar
--- shows whatever really happened.
+-- A rise first settles `expected`, the oldest first, so regeneration stays in step with a bar that arrives
+-- late. Then it settles `unshown`, the newest first, so a restore the bar never showed is not handed on from
+-- kill to kill. Only the rest becomes credit.
+-- Regeneration also raises the bar, so a rise only counts as credit when it is larger than what regeneration
+-- can add in that time. The bar is rarely ahead of a report on a client (3.5 % of the restores of a long
+-- mission), and then only briefly, so credit is forgotten after `CREDIT_TIME`: otherwise a teammate's
+-- restore shortly before a kill would pass for the kill's own. `expected` and `unshown` are forgotten after
+-- one to two times the memory time: by then the bar shows whatever really happened. When hosting, the bar
+-- moves in the same tick or the next one, so that time is short.
 --
--- Three errors remain. Two give too much overflow: a restore the mod counts but the game never gave leaves
--- less room for the ones that follow, until it is forgotten, and so does damage taken in the same frame as a
--- restore, because it hides the restore's rise. One gives too little: a teammate's restore less than
--- `CREDIT_TIME` before an own one is taken for it.
+-- The two are kept apart because of regeneration. Each of its ticks adds to one end while its rise settles
+-- the other, so a restore the bar never showed (a hit in the same frame hid it) would be handed on from tick
+-- to tick and never be forgotten. Apart, regeneration settles its own ticks and `unshown` runs out in time.
+--
+-- A few errors remain, all small. Three give too much overflow. A restore the mod counts but the game never
+-- gave leaves less room for the ones that follow, until it is forgotten. So does damage taken in the same
+-- frame as a restore, because it hides the restore's rise. What a hit hides of the regeneration stays while
+-- that goes on, at most one memory time's worth. Three give too little: a teammate's restore less than
+-- `CREDIT_TIME` before an own one is taken for it; on a client a kill's rise uses up the regeneration that is
+-- still on its way; and several kills in a row lose one that is on its way if the bar follows their reports
+-- 0.1 s late or more, which the server, sending both in one tick, should not do.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._headroom`. The active pulse module
 -- starts and stops it and asks it for each restore's overflow; the HUD element passes it the bar every
@@ -41,18 +53,22 @@ local SINGLE_RESTORE_FRACTION = 0.005
 -- holds several of the game's ticks, so what regeneration adds between two frames grows with their
 -- distance.
 local MAX_REGENERATION_RATE = 0.25
---- How long `unshown` keeps the restores of one half before it forgets them, in seconds.
-local UNSHOWN_TIME = 0.25
+--- How long `expected` and `unshown` keep the restores of one half before they forget them, in seconds: as a
+-- client, where the bar arrives late, and when hosting.
+local CLIENT_MEMORY_TIME = 0.25
+local HOST_MEMORY_TIME = 0.05
 
---- The local player's Toughness extension, the bar as last seen and when, `unshown` in two halves, the
--- newer and the older restores, with the time they last moved on, and `credit` with the time of its last
--- rise.
+--- The local player's Toughness extension, the bar as last seen and when, `expected` and `unshown` in two
+-- halves each, the newer and the older restores, with the time they last moved on and how long a half lasts,
+-- and `credit` with the time of its last rise.
 local toughness_extension = nil
 local bar_damage = 0
 local bar_max = 0
 local track_t = 0
+local expected_new, expected_old = 0, 0
 local unshown_new, unshown_old = 0, 0
-local unshown_t = 0
+local memory_t = 0
+local memory_time = CLIENT_MEMORY_TIME
 local credit = 0
 local credit_t = 0
 
@@ -70,14 +86,25 @@ local function _now()
     return 0
 end
 
---- Forgets both amounts.
+--- Returns whether this game is the server of the session, so its own bar is never late.
+-- treturn: bool
+local function _is_host()
+    local state_managers = Managers.state
+    local game_session_manager = state_managers and state_managers.game_session
+
+    return game_session_manager and game_session_manager:is_server() or false
+end
+
+--- Forgets every amount.
 local function _forget()
+    expected_new, expected_old = 0, 0
     unshown_new, unshown_old = 0, 0
     credit = 0
 end
 
 --- Takes in the bar as it is now.
--- A change of maximum Toughness moves the bar without a restore, so everything starts over from it.
+-- A lower maximum Toughness moves the bar without a restore, so everything starts over from it. A higher one
+-- leaves the missing Toughness alone.
 -- number: damage missing Toughness
 -- number: max_toughness maximum Toughness
 -- number: smallest_credit smallest unexplained rise that counts as a restore
@@ -86,7 +113,7 @@ local function _follow(damage, max_toughness, smallest_credit)
 
     bar_damage = damage
 
-    if max_toughness ~= bar_max then
+    if max_toughness < bar_max then
         bar_max = max_toughness
 
         _forget()
@@ -94,14 +121,23 @@ local function _follow(damage, max_toughness, smallest_credit)
         return
     end
 
+    bar_max = max_toughness
+
     if rise <= 0 then
         return
     end
 
-    if unshown_old > 0 then
-        local settled = rise < unshown_old and rise or unshown_old
+    if expected_old > 0 then
+        local settled = rise < expected_old and rise or expected_old
 
-        unshown_old = unshown_old - settled
+        expected_old = expected_old - settled
+        rise = rise - settled
+    end
+
+    if expected_new > 0 then
+        local settled = rise < expected_new and rise or expected_new
+
+        expected_new = expected_new - settled
         rise = rise - settled
     end
 
@@ -109,6 +145,13 @@ local function _follow(damage, max_toughness, smallest_credit)
         local settled = rise < unshown_new and rise or unshown_new
 
         unshown_new = unshown_new - settled
+        rise = rise - settled
+    end
+
+    if unshown_old > 0 then
+        local settled = rise < unshown_old and rise or unshown_old
+
+        unshown_old = unshown_old - settled
         rise = rise - settled
     end
 
@@ -127,7 +170,8 @@ Headroom.start = function(extension)
     bar_damage = extension:toughness_damage()
     bar_max = extension:max_toughness()
     track_t = _now()
-    unshown_t = track_t
+    memory_t = track_t
+    memory_time = _is_host() and HOST_MEMORY_TIME or CLIENT_MEMORY_TIME
 
     _forget()
 end
@@ -156,9 +200,10 @@ Headroom.track = function(damage, max_toughness)
 
     track_t = now
 
-    if now - unshown_t >= UNSHOWN_TIME then
+    if now - memory_t >= memory_time then
+        expected_old, expected_new = expected_new, 0
         unshown_old, unshown_new = unshown_new, 0
-        unshown_t = now
+        memory_t = now
     end
 end
 
@@ -188,7 +233,7 @@ Headroom.take = function(wanted, before_applied)
         end
     end
 
-    local missing = bar_damage - unshown_old - unshown_new
+    local missing = bar_damage - expected_old - expected_new - unshown_old - unshown_new
 
     if missing < 0 then
         missing = 0
@@ -197,7 +242,9 @@ Headroom.take = function(wanted, before_applied)
     local headroom = missing + shown
     local filled = wanted < headroom and wanted or headroom
 
-    if filled > shown then
+    if before_applied then
+        expected_new = expected_new + filled
+    elseif filled > shown then
         unshown_new = unshown_new + filled - shown
     end
 

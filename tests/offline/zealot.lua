@@ -29,8 +29,7 @@ check("no DMF rehook warnings at load", #W.warnings == 0, table.concat(W.warning
 check("lunge hook registered by name", W.deferred["PlayerCharacterStateLunging.on_enter"] ~= nil)
 check("replenish hook installed", W.hooks[tostring(Toughness) .. "|replenish_percentage"] == true)
 check("zealot registered", mod._sources_by_archetype.zealot ~= nil and mod._pulses_by_archetype.zealot ~= nil)
-check("cryptic pulses have no replenish handler", mod._pulses.on_replenish_percentage == nil)
-check("veteran pulses have no replenish handler", mod._pulses_veteran.on_replenish_percentage == nil)
+check("zealot pulses have a replenish handler", mod._pulses_zealot.on_replenish_percentage ~= nil)
 
 -- ---------------------------------------------------------------------------- Zealot scenario
 local P = F.make_player(W, "zealot", {
@@ -290,14 +289,14 @@ check("prevented entirely: even Shroudfield refused", near(Stats.overflowed - o_
 P.buff.keywords.prevent_toughness_replenish = nil
 step(20)
 
--- 14. temporary max Toughness: a sample where the cap changed is skipped
+-- 14. temporary max Toughness: a raised cap leaves the missing Toughness alone, a lowered one moves it
 toughness.damage = 10
 step(1)
 r_before = Stats.replenished
 toughness.max = 150
 toughness.damage = 0
 step(1)
-check("max change sample skipped", near(Stats.replenished - r_before, 0), Stats.replenished - r_before)
+check("a gain under a raised maximum counts", near(Stats.replenished - r_before, 10), Stats.replenished - r_before)
 o_before = Stats.overflowed
 kill(F.enemy({}), "melee")
 step(1)
