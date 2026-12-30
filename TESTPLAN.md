@@ -4,6 +4,13 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
+**Fixed on 2026-12-30, offline only so far.** An audit of every Toughness source found 16 gaps. All but two rare ones are fixed; the new build has to confirm these in the Psykanium:
+- all classes: a restore the bar never showed is forgotten in time, also while regeneration ticks (`OverflowMeter_headroom.lua`); Replenished counts while maximum Toughness rises
+- Psyker: Telekine Dome with Sanctuary, Soulstealer with the Purgatus staff's flames, the Blaze Force Sword's special and a locked Brain Rupture target, Psychic Leeching, Warp Expenditure while a special is stuck
+- Zealot: Chorus of Spiritual Fortitude, The Voice of Terra, Got Your Back, Stalwart's 50 % online
+- Veteran: On Your Toes for every draw, Target Down! without a kill report, Field Improvisation when hosting
+- Skitarius: Data Sensor Protocol's shared cooldown, Flensing Protocols for Servo-Skull kills online, Voltaic Overcharge after a server correction
+
 **Fixed on 2026-12-29, offline only.** The runner can confirm the first two; the others are part of the steps named.
 - several talents on one kill with a partly full bar (all classes): overflow was too low
 - Veteran: overflow too high with a partly full bar
@@ -69,6 +76,8 @@ The original step:
 
 **Status: open.**
 
+- With the build of 2026-12-30, at full Toughness and without a Toughness blessing: Psychic Leeching (`<nil>`), Soulstealer with the Purgatus staff's direct flames and the Blaze Force Sword's special (`talent_toughness_2`), Warp Expenditure with that sword's light special stuck in a tough enemy (`psyker_melee_toughness`), and standing in your own Telekine Dome (`psyker_sphere_own`). Calls and wanted must match.
+
 - Psykanium, build A:
   - Warp Siphon with Essence Harvest, Quietude, Telekine Dome with Sanctuary, Mettle
   - chain lightning as blitz, which was the case that broke Quietude before
@@ -77,7 +86,13 @@ The original step:
 
 ## 4. Zealot: elite regen and refused restores
 
-**Status: open.**
+**Status: builds A and B done in the Psykanium (2026-12-30) with the build before the fixes below.**
+
+- The runner found a bug: with a partly full bar, Overflowed was 1.1 to 2.2 too high per kill while Enemies Within, Enemies Without was ticking. Fixed in `OverflowMeter_headroom.lua`; tried in the running game, the error was 0 to 0.3.
+- Free play with the fix: melee kills, Vicious Offering, Second Wind, Fury of the Faithful, Stalwart and Enemies Within, Enemies Without matched in count and amount.
+- Overflowed was 4.7 % low. All of it is restores without a reason that the mod does not count (527); The Voice of Terra is the only known one in that build. Build B: Retributor's Stance and Invigorating Revelation exact, the same gap (308).
+- **Next, with the new build:** three full Choruses of Spiritual Fortitude at full Toughness and one below (`zealot_channel`), long bursts for The Voice of Terra (`<nil>`), Fury triggering twice (`fanatic_rage`). Got Your Back needs a solo mission with bots.
+
 
 - Real solo mission with Prime Target. Stand in fire or gas a few times on purpose; procs there must no longer count.
 - Weapons: a Thunder Hammer with Momentum, or a Relic Blade with Syphon.
@@ -87,7 +102,8 @@ The original step:
 **Status: the Psykanium part is done (2026-12-30).** The runner's `first`, `single` and `multi` plans passed, 23 of 23 trials with no deviation. In free play every single restore matched in amount, regeneration at full was within 0.5 %, and Overflowed was 0.2 % high without the five revives.
 - Covered: melee kill, Punishing Shot, Restored by Violence, Catechism of Repulsion, Expert Duellist, Invigorating Lashes, Emboldened by Persecution, Unburdened, Sanctified Retribution, Hardened Warrior, Effort Brings Reward, Sanctified Restoration. The build's blessings (Confident Strike, Born in Blood, Gloryhunter) matched as one sum; the game does not log them apart.
 - The meter showed *Shared Boon* and *Ready*.
-- **Next:** allies in Coherency (Sharing, Strength in Congregation), Revitalising Aura in a mission, the Mace of the Righteous, and one mission as a client.
+- Online mission as a client (2026-12-30, 47 minutes, no errors): all six sources of the build were counted: Strength in Congregation, Expert Duellist, Hardened Warrior, Sanctified Restoration, blessings and melee kills. Sharing with allies ran: about 14,576 shared, 84 % efficiency.
+- **Next:** Revitalising Aura in a mission and the Mace of the Righteous.
 
 - Psykanium, with bots in Coherency: the meter shows *Shared Boon*, switches between Ready and Sharing, and never shows Inactive. Without Shared Boon there is no meter, but the statistics run.
 - Psykanium: compare every `dauntless_talent:<talent>` line with the game's figure. Take Expert Duellist, Restored by Violence, the Neural Whip with Invigorating Lashes and a Mace of the Righteous with Slow and Steady at least once. The whip appears as `dauntless_whip`, melee kills as `melee_kill`, and Slow and Steady under `<nil>` as `source=blessing`.

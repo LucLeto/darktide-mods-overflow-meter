@@ -27,6 +27,7 @@ local CONFIRMED = "veteran_toughness_on_elite_kill"
 
 local P = F.make_player(W, "veteran", { max = 100, damage = 0, tiers = { [SHARE] = 1 } })
 local unit = P.unit
+P.components.inventory = { wielded_slot = "slot_primary" }
 mod.on_game_state_changed("enter", "StateGameplay")
 local hud = W.new_hud()
 
@@ -112,16 +113,16 @@ report(F.enemy({ elite = true }), unit, "died", "ranged")
 s = samples(44)
 check("Confirmed Kill regeneration lasts 10 s", count_at(s, 0.02) == 39 and count_at(s, 0) == 5, table.concat(s, " "))
 
--- On Your Toes: one restore per side per 3 s, also across a guard tick
+-- On Your Toes: one restore per side per 3 s, also across a guard tick. A kill with the melee weapon charges the
+-- gun, and the game queues the event when it draws it (all ways to draw a weapon: gaps_veteran.lua).
 build({ [SHARE] = 1 }, { veteran_weapon_switch_replenish_toughness = true })
 P.components.talent_resource.current_resource = 2
 
 local function swap_to_ranged()
-    CLASS.ActionUnwield.start({
-        _player_unit = unit,
-        _action_unwield_component = { slot_to_wield = "slot_secondary" },
-        _visual_loadout_extension = { weapon_template_from_slot = function () return { keywords = { "ranged" } } end }
-    }, {}, W.t)
+    P.components.inventory.wielded_slot = "slot_primary"
+    report(F.enemy({}), unit, "died", "ranged")
+    P.components.inventory.wielded_slot = "slot_secondary"
+    CLASS.PlayerUnitBuffExtension.add_proc_event(P.buff, "on_wield_ranged", { previously_wielded_slot = "slot_primary" })
 end
 
 local excess_before = Pulses.pending_excess
