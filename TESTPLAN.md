@@ -1,15 +1,20 @@
 # Test plan: generic Toughness tracking (#15) and the Veteran timers (#21)
 
-Chronological test plan for the `integration-15-21` build. Status as of 2026-12-30.
+Chronological test plan for the `integration-15-21` build. Status as of 2026-12-31.
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
+
+**Fixed on 2026-12-31, offline only so far.** They only change `Shared`, `Efficiency` and the meter, not the other totals:
+- Skitarius: a restore counts as shared only when it filled nothing, as the game decides it. Before, the bar was read at the event
+- all three sharing talents: allies who are knocked down or dead no longer count
+- Skitarius: the Low / Mid / High levels include bonuses to Toughness replenishment
 
 **Fixed on 2026-12-30, offline only so far.** An audit of every Toughness source found 16 gaps. All but two rare ones are fixed; the new build has to confirm these in the Psykanium:
 - all classes: a restore the bar never showed is forgotten in time, also while regeneration ticks (`OverflowMeter_headroom.lua`); Replenished counts while maximum Toughness rises
 - Psyker: Telekine Dome with Sanctuary, Soulstealer with the Purgatus staff's flames, the Blaze Force Sword's special and a locked Brain Rupture target, Psychic Leeching, Warp Expenditure while a special is stuck
 - Zealot: Chorus of Spiritual Fortitude, The Voice of Terra, Got Your Back, Stalwart's 50 % online
 - Veteran: On Your Toes for every draw, Target Down! without a kill report, Field Improvisation when hosting
-- Skitarius: Data Sensor Protocol's shared cooldown, Flensing Protocols for Servo-Skull kills online, Voltaic Overcharge after a server correction
+- Skitarius: Data Sensor Protocol's shared cooldown, Flensing Protocols for Servo-Skull kills online (confirmed on 2026-12-31, step 6), Voltaic Overcharge after a server correction
 
 **Fixed on 2026-12-29, offline only.** The runner can confirm the first two; the others are part of the steps named.
 - several talents on one kill with a partly full bar (all classes): overflow was too low
@@ -44,7 +49,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 - Free play in a fresh session (2026-12-30, 16 minutes): all 627 single restores matched in count and amount, including Confident Strike, Data Sensor Protocol, Voltaic Restoration, Voltaic Overcharge and Invigorating Overload. Auto-Repair's time at full was exact (689.2 s).
   - Overflowed was 1.7 % low (11,507 against 11,708). The game counts 244 for four revives, which it books as a full bar each; the mod does not. Without them it is 0.4 % high.
   - Replenished was 2.4 % low (7,665 against 7,853). Cause: a hit and a restore in the same frame, of which the bar only shows the net change. `tests/ingame/bar_probe.lua` confirmed it in the Sister Novitiate's session: 188.9 of 188.9 missing. The README names this limit; clients are not told how much Toughness a hit took.
-- **Next:** nothing the Psykanium can show.
+- **Next:** the Skitarius has not run on a build with the fixes of 2026-12-30 and 2026-12-31 while hosting. The runner's `single` and `multi` plans cover it in a few minutes, best with Data Sensor Protocol in the build.
 
 The original step:
 - Psykanium: your usual build, with as many Toughness talents as you can fit:
@@ -136,8 +141,13 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 ## 6. Multiplayer, ideally with a modded teammate
 
-**Status: open.**
+**Status: done for the Sister Novitiate (2026-12-30) and the Skitarius (2026-12-31); Zealot, Psyker and the rest are open.**
 
+- Skitarius, Havoc 40, 36 minutes as a client: no script errors, and all six sources of the build were counted.
+  - A recount from another mod's record of the same hit reports gave 362 melee kills, 293 weakspot kills and 206 Elites and Specialists. The meter counted 358, 290 and 205. It leaves a kill out when the game refuses the restore, but the log does not show those moments. At most 68 Toughness (0.2 %) are missing.
+  - The amounts fit Havoc's lower maximum Toughness and a Sister Novitiate's +20 % replenishment.
+  - `Shared` was about 9 to 14 % too low (estimate), because the Sister Novitiate's Strength in Congregation is shared again and the mod does not count that yet (#26).
+- Restart the game before an online mission when test scripts were loaded. They did nothing in this mission, but it is the safe way.
 - One mission each as Psyker and Zealot as a client. This shows whether Quietude's Peril reports and the elite and Essence Harvest buffs reach a client. Look for the `[OFM] replenish` and `headroom` lines.
 - One mission as a client with Gloryhunter, Reassuringly Accurate or Syphon. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
 - As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
