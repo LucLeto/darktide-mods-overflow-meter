@@ -23,6 +23,7 @@ for s in zealot psyker cryptic veteran_truth truth truth2 headroom_diag diag hea
 for a in cryptic veteran zealot psyker; do suite chained.lua "$root" $a; done
 for v in all none; do suite cryptic2.lua "$root" $v; done
 for o in mod_first hud_first; do suite hidden.lua "$root" $o; done
+suite sharing.lua "$root"
 dir=../..
 suite tests/ingame/ofm_runner_test.lua "$mod"
 if [ -d "$dir/${DARKTIDE_SOURCE:-../Darktide-Source-Code}" ] || [ -d "${DARKTIDE_SOURCE:-/nonexistent}" ]; then

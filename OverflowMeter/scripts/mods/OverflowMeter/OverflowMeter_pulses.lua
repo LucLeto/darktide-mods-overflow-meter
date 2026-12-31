@@ -15,9 +15,12 @@
 -- chain from `OverflowMeter_chained_hits.lua`.
 --
 -- The overflow needs the missing Toughness from just before the game applied the restore, which
--- `OverflowMeter_headroom.lua` works out. This only concerns the statistics; whether a restore landed at
--- full, which decides what Power Overflow shares, is read from the bar at the event. Restores the game
--- refuses (knocked down, standing in fire or gas) count for neither.
+-- `OverflowMeter_headroom.lua` works out. It also decides what Power Overflow shares: like the game, only a
+-- restore that filled nothing. A full bar at the event does not tell that, because the restore itself may
+-- have filled it, and neither does a bar that is not full yet, because the first of a kill's restores may
+-- fill it before the next one lands. The game also needs the bar to be full still one tick later, so a hit
+-- right after a restore cancels the sharing there and not here. Restores the game refuses (knocked down,
+-- standing in fire or gas) count for neither.
 --
 -- Data Sensor Protocol is one buff with one cooldown for everyone in Coherency, and it restores whoever
 -- was hit. When it activates for a teammate, the Skitarius gets nothing, and nothing is counted. When
@@ -72,8 +75,9 @@ local DEAD_STATE_NAME = "dead"
 local REASON_ABILITY_SHOUT = "ability_shout"
 --- Replenish reason most Skitarii talents share.
 local REASON_TALENT = "cryptic_talent"
---- Toughness fraction treated as full, matching the HUD element.
-local FULL_TOUGHNESS_EPSILON = 0.999
+--- How much a restore may fill and still count as landing at full, as a fraction of maximum Toughness. The
+-- HUD element calls a bar full within the same margin.
+local FULL_TOLERANCE = 0.001
 local COMBAT_ABILITY_TYPE = "combat_ability"
 --- Health damage below which a change counts as none.
 local HEALTH_DAMAGE_EPSILON = 0.01
@@ -133,14 +137,14 @@ local Pulses = {
 }
 
 --- The game's last call for Data Sensor Protocol on the Skitarius' own unit, seen only when hosting: when
--- it came, the scaled fraction, the Toughness it asked for, its overflow, and whether the bar was full.
+-- it came, the scaled fraction, the Toughness it asked for, its overflow, and whether it landed at full.
 -- The activation right after it tells whether the own buff made the call.
 local data_sensor_call = {
     t = NEVER,
     fraction = 0,
     wanted = 0,
     excess = 0,
-    was_full = false
+    landed_at_full = false
 }
 
 --- The last enemy deaths on a client that no kill report named, a ring: when, the damage profile that killed,
@@ -315,12 +319,14 @@ end
 -- Pulse recording
 -- ----------------------------------------------------------------------------
 
---- Returns whether the local player is at full Toughness.
+--- Returns whether a restore landed at full Toughness, so that Power Overflow shares it: the game shares only
+-- a restore that filled nothing.
+-- number: wanted what the restore asked for, in Toughness points
+-- number: excess its overflow in Toughness points
+-- number: max_toughness maximum Toughness
 -- treturn: bool
-local function _is_full()
-    local toughness_extension = Pulses.toughness_extension
-
-    return toughness_extension ~= nil and toughness_extension:current_toughness_percent() >= FULL_TOUGHNESS_EPSILON
+local function _landed_at_full(wanted, excess, max_toughness)
+    return excess > 0 and wanted - excess <= FULL_TOLERANCE * max_toughness
 end
 
 --- Returns whether the game would refuse a replenish right now.
@@ -347,14 +353,16 @@ end
 -- number: fraction restore as a fraction of maximum Toughness
 -- string: source TEMPORARY label of the source
 -- ?bool: before_applied true when the restore is seen before the game applies it
+-- treturn: bool whether it landed at full
 local function _accumulate_overflow(fraction, source, before_applied)
     local toughness_extension = Pulses.toughness_extension
 
     if not toughness_extension then
-        return
+        return false
     end
 
-    local wanted = fraction * toughness_extension:max_toughness()
+    local max_toughness = toughness_extension:max_toughness()
+    local wanted = fraction * max_toughness
     local excess = Headroom.take(wanted, before_applied)
 
     _record_overflow(source, wanted, excess)
@@ -363,6 +371,8 @@ local function _accumulate_overflow(fraction, source, before_applied)
     if mod._debug_truth and not before_applied then
         mod._debug_truth.record_headroom(source, wanted, toughness_extension:toughness_damage(), excess)
     end
+
+    return _landed_at_full(wanted, excess, max_toughness)
 end
 
 --- Scales a restore by the replenish stat buffs, as the game does for restores that use stat buffs.
@@ -400,9 +410,7 @@ local function _add_pulse(fraction, apply_replenish_stat_buffs, as_burst, source
         fraction = _with_stat_buffs(fraction)
     end
 
-    _accumulate_overflow(fraction, source, before_applied)
-
-    if _is_full() then
+    if _accumulate_overflow(fraction, source, before_applied) then
         if as_burst then
             Pulses.pending_burst_fraction = Pulses.pending_burst_fraction + fraction
         else
@@ -427,12 +435,8 @@ local function _add_melee_kill_pulse()
         fraction = fraction * ((stat_buffs.toughness_melee_replenish or 1) + (stat_buffs.toughness_replenish_modifier or 1) - 1) * (stat_buffs.toughness_replenish_multiplier or 1)
     end
 
-    if fraction > 0 then
-        _accumulate_overflow(fraction, SOURCE_MELEE_KILL)
-
-        if _is_full() then
-            Pulses.pending_fraction = Pulses.pending_fraction + fraction
-        end
+    if fraction > 0 and _accumulate_overflow(fraction, SOURCE_MELEE_KILL) then
+        Pulses.pending_fraction = Pulses.pending_fraction + fraction
     end
 end
 
@@ -463,7 +467,7 @@ local function _on_data_sensor_active()
 
             _record_overflow(SOURCE_DATA_SENSOR, data_sensor_call.wanted, data_sensor_call.excess)
 
-            if data_sensor_call.was_full then
+            if data_sensor_call.landed_at_full then
                 Pulses.pending_fraction = Pulses.pending_fraction + data_sensor_call.fraction
             end
         end
@@ -577,13 +581,15 @@ _on_replenish_percentage = function(unit, fixed_percentage, ignore_stat_buffs, r
     end
 
     local fraction = _with_stat_buffs(fixed_percentage)
-    local wanted = fraction * Pulses.toughness_extension:max_toughness()
+    local max_toughness = Pulses.toughness_extension:max_toughness()
+    local wanted = fraction * max_toughness
+    local excess = Headroom.take(wanted, true)
 
     data_sensor_call.t = _now()
     data_sensor_call.fraction = fraction
     data_sensor_call.wanted = wanted
-    data_sensor_call.excess = Headroom.take(wanted, true)
-    data_sensor_call.was_full = _is_full()
+    data_sensor_call.excess = excess
+    data_sensor_call.landed_at_full = _landed_at_full(wanted, excess, max_toughness)
 end
 
 --- Records a weapon blessing proc of the local player, or Data Sensor Protocol's activation.
