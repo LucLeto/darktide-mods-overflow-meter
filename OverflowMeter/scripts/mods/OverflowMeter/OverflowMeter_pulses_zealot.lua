@@ -26,10 +26,10 @@
 -- unit re-simulates were already counted the first time, so they are ignored.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses_zealot`.
--- `on_proc_active`, `on_proc_event`, `on_attack_result` and `on_replenish_percentage` are called
--- from the shared hooks in `OverflowMeter.lua`; the hooks for the lunge, Chorus and a new buff are
--- registered here, because no other module needs them yet (once another archetype needs one, such as for its
--- own lunge, it has to move to the shared hooks, since DMF keeps only one hook per mod and method).
+-- `on_proc_active`, `on_proc_event`, `on_buff_added`, `on_attack_result` and `on_replenish_percentage` are
+-- called from the shared hooks in `OverflowMeter.lua`; the hooks for the lunge and Chorus are registered
+-- here, because no other module needs them (once another archetype needs one, it has to move to the shared
+-- hooks, since DMF keeps only one hook per mod and method).
 -- `set_context` enables it for the local player's unit, and it ignores every event while disabled.
 -- module: OverflowMeter_pulses_zealot
 -- alias: Pulses
@@ -407,7 +407,9 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
+    local fraction, is_late = Blessings.on_event(buff_extension, event, params, Pulses.inventory_component)
+
+    _add_pulse(fraction, false, SOURCE_BLESSING, not is_late)
 end
 
 --- Returns whether an enemy's target was somebody other than the Zealot when it died.
@@ -488,6 +490,21 @@ Pulses.on_replenish_percentage = function(unit, fixed_percentage, ignore_stat_bu
     _add_pulse(fixed_percentage, not ignore_stat_buffs, reason, true)
 end
 
+--- Records Stalwart's burst on a client. Reaching maximum Fanatic Rage gives the burst and then the buff,
+-- unless that was up already. Further kills only renew the buff and do not come here. When hosting, the
+-- replenish hook has already seen the burst.
+-- tab: buff_extension buff extension that got the buff
+-- tab: buff_instance the new buff
+Pulses.on_buff_added = function(buff_extension, buff_instance)
+    if not Pulses.has_fanatic_rage_burst or Pulses.is_host or buff_extension ~= Pulses.buff_extension then
+        return
+    end
+
+    if buff_instance:template_name() == Sources.fanatic_rage_buff_name then
+        _add_pulse(Sources.fanatic_rage_burst_fraction, true, SOURCE_FANATIC_RAGE)
+    end
+end
+
 -- ----------------------------------------------------------------------------
 -- Hooks
 -- ----------------------------------------------------------------------------
@@ -547,19 +564,6 @@ mod:hook("ActionZealotChannel", "fixed_update", function(func, self, dt, t, time
     end
 
     return func(self, dt, t, time_in_action, frame)
-end)
-
--- A new buff on a player. Reaching maximum Fanatic Rage gives Stalwart's burst and then this buff, unless it
--- was up already. Further kills only renew the buff and do not come here. The server sends the buff after the
--- restore. When hosting, the replenish hook has already seen the burst.
-mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_on_add_buff", function(self, buff_instance)
-    if not Pulses.has_fanatic_rage_burst or Pulses.is_host or self ~= Pulses.buff_extension then
-        return
-    end
-
-    if buff_instance:template_name() == Sources.fanatic_rage_buff_name then
-        _add_pulse(Sources.fanatic_rage_burst_fraction, true, SOURCE_FANATIC_RAGE)
-    end
 end)
 
 return Pulses

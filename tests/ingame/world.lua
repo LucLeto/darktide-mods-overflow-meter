@@ -173,6 +173,7 @@ local function world(o)
     mod._debug_truth = module("OverflowMeter_debug_truth")
     local Truth, Stats = mod._debug_truth, mod._stats
     Stats.set_context(o.class, 0)
+    mod._sweeps = module("OverflowMeter_sweeps")
     mod._blocked_replenish, mod._chained_hits = module("OverflowMeter_blocked_replenish"), module("OverflowMeter_chained_hits")
     mod._headroom = o.old_headroom and old_headroom(o.old_headroom == "plain") or module("OverflowMeter_headroom")
     mod._blessings = module("OverflowMeter_blessings")

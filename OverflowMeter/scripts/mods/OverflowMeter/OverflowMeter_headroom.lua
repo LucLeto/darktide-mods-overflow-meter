@@ -49,9 +49,9 @@ local CREDIT_TIME = 0.1
 --- Smallest rise that can be a single restore, as a fraction of maximum Toughness. The smallest real one
 -- is 1 %, less with a replenish penalty.
 local SINGLE_RESTORE_FRACTION = 0.005
---- A regeneration rate no build sustains, as a fraction of maximum Toughness per second. A slow frame
--- holds several of the game's ticks, so what regeneration adds between two frames grows with their
--- distance.
+--- A regeneration rate no build sustains, as a fraction of maximum Toughness per second, unless the class's
+-- pulse module names a higher one. A slow frame holds several of the game's ticks, so what regeneration adds
+-- between two frames grows with their distance.
 local MAX_REGENERATION_RATE = 0.25
 --- How long `expected` and `unshown` keep the restores of one half before they forget them, in seconds: as a
 -- client, where the bar arrives late, and when hosting.
@@ -69,6 +69,7 @@ local expected_new, expected_old = 0, 0
 local unshown_new, unshown_old = 0, 0
 local memory_t = 0
 local memory_time = CLIENT_MEMORY_TIME
+local max_regeneration_rate = MAX_REGENERATION_RATE
 local credit = 0
 local credit_t = 0
 
@@ -165,8 +166,11 @@ end
 
 --- Starts following a new unit's bar.
 -- tab: extension the local player's Toughness extension
-Headroom.start = function(extension)
+-- ?number: class_max_regeneration_rate a regeneration rate no build of this class sustains, as a fraction of
+-- maximum Toughness per second, where the general one is too low
+Headroom.start = function(extension, class_max_regeneration_rate)
     toughness_extension = extension
+    max_regeneration_rate = class_max_regeneration_rate or MAX_REGENERATION_RATE
     bar_damage = extension:toughness_damage()
     bar_max = extension:max_toughness()
     track_t = _now()
@@ -196,7 +200,7 @@ Headroom.track = function(damage, max_toughness)
 
     local now = _now()
 
-    _follow(damage, max_toughness, (SINGLE_RESTORE_FRACTION + MAX_REGENERATION_RATE * (now - track_t)) * max_toughness)
+    _follow(damage, max_toughness, (SINGLE_RESTORE_FRACTION + max_regeneration_rate * (now - track_t)) * max_toughness)
 
     track_t = now
 

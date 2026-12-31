@@ -7,10 +7,9 @@
 -- * Attack reports: melee kills, Punishing Shot (weakspot kills), Revitalising Aura (kills of burning
 --   or sanctified enemies), Catechism of Repulsion (kills at 8 or more keystone stacks), Invigorating
 --   Lashes (enemies hit by the Neural Whip) and Restored by Violence (each new enemy an attack hits).
--- * Events of her own unit: every blocked attack (Expert Duellist), the start of every sweep and of every
---   pull of the trigger, which begins a new attack for Restored by Violence, and the wind-ups and sweeps
---   behind the blessing Slow and Steady.
--- * `OverflowMeter_blessings.lua` for every other weapon blessing.
+-- * Events of her own unit: every blocked attack (Expert Duellist), and the start of every sweep and of every
+--   pull of the trigger, which begins a new attack for Restored by Violence.
+-- * `OverflowMeter_blessings.lua` for every weapon blessing.
 --
 -- At full Toughness it also models the regeneration talents: four that run while their proc is active,
 -- Effort Brings Reward while its buff runs, Strength in Congregation from the allies in Coherency, and
@@ -62,10 +61,7 @@ local ATTACK_TYPE_SHOUT = AttackSettings.attack_types.shout or "shout"
 local proc_events = BuffSettings.proc_events or {}
 local PROC_EVENT_BLOCK = proc_events.on_block or "on_block"
 local PROC_EVENT_SWEEP_START = proc_events.on_sweep_start or "on_sweep_start"
-local PROC_EVENT_SWEEP_FINISH = proc_events.on_sweep_finish or "on_sweep_finish"
 local PROC_EVENT_SHOOT_START = proc_events.on_shoot_start or "on_shoot_start"
-local PROC_EVENT_WINDUP = proc_events.on_windup_trigger or "on_windup_trigger"
-local PROC_EVENT_WIELD = proc_events.on_wield or "on_wield"
 local BREED_TYPE_PLAYER = "player"
 local BREED_TYPE_COMPANION = "companion"
 --- Restore fraction below which Restored by Violence has nothing left for this attack (rounding).
@@ -140,8 +136,8 @@ local NUM_BURNING_BUFF_NAMES = #burning_buff_names
 --- Pulse state.
 -- Besides the queue and the local Sister Novitiate's unit, extensions, components and talent flags, it
 -- holds what Restored by Violence gives for the next new enemy, how much of its limit the running
--- whip attack has used, the Slow and Steady blessing with the wind-up steps so far, the enemies found by
--- the last search with its time, and, when hosting, the melee kills of the game's current fixed step.
+-- whip attack has used, the enemies found by the last search with its time, and, when hosting, the melee
+-- kills of the game's current fixed step.
 local Pulses = {
     enabled = false,
     continuous_parts = CONTINUOUS_PARTS,
@@ -165,8 +161,6 @@ local Pulses = {
     has_sanctified = false,
     hit_fraction = 0,
     whip_fraction = 0,
-    charge_instance = nil,
-    charge_steps = 0,
     enemies_found = 0,
     enemies_t = NEVER,
     chastise_step_t = NEVER,
@@ -204,11 +198,9 @@ local function _has_special_rule(talent_extension, rule_name)
     return talent_extension ~= nil and talent_extension.has_special_rule ~= nil and talent_extension:has_special_rule(rule_name) and true or false
 end
 
---- Looks up the buffs that are read later: the proc regenerations and the Slow and Steady blessing.
+--- Looks up the proc regeneration buffs, which are read later.
 -- tab: buff_extension local player's buff extension
 local function _find_buffs(buff_extension)
-    local charge_instance = nil
-
     for i = 1, NUM_PROC_REGENERATIONS do
         regeneration_instances[i] = nil
     end
@@ -216,15 +208,11 @@ local function _find_buffs(buff_extension)
     local buffs = buff_extension.buffs and buff_extension:buffs()
 
     if buffs then
-        local charge_time_template = Sources.charge_time_template
-
         for i = 1, #buffs do
             local instance = buffs[i]
             local template_name = instance.template_name and instance:template_name()
 
-            if template_name == charge_time_template then
-                charge_instance = instance
-            elseif template_name then
+            if template_name then
                 for j = 1, NUM_PROC_REGENERATIONS do
                     if proc_regenerations[j].buff_name == template_name then
                         regeneration_instances[j] = instance
@@ -233,20 +221,14 @@ local function _find_buffs(buff_extension)
             end
         end
     end
-
-    if charge_instance ~= Pulses.charge_instance then
-        Pulses.charge_instance = charge_instance
-        Pulses.charge_steps = 0
-    end
 end
 
---- Forgets the running attack, whip use, wind-up, enemy search and uncertain kills.
+--- Forgets the running attack, whip use, enemy search and uncertain kills.
 local function _reset_trackers()
     table_clear(hit_targets)
 
     Pulses.hit_fraction = 0
     Pulses.whip_fraction = 0
-    Pulses.charge_steps = 0
     Pulses.enemies_found = 0
     Pulses.enemies_t = NEVER
     Pulses.chastise_step_t = NEVER
@@ -335,7 +317,6 @@ Pulses.disable = function()
     Pulses.has_whip = false
     Pulses.has_coherency = false
     Pulses.has_sanctified = false
-    Pulses.charge_instance = nil
 end
 
 --- Returns and clears the clamped excess of the restores since the last sample.
@@ -620,46 +601,10 @@ local function _start_attack()
     end
 end
 
---- Returns whether the weapon with the Slow and Steady blessing is in hand.
--- tab: instance the blessing's buff instance
--- treturn: bool
-local function _is_charge_weapon_wielded(instance)
-    local template_context = instance.template_context and instance:template_context()
-    local item_slot_name = template_context and template_context.item_slot_name
-    local inventory_component = Pulses.inventory_component
-
-    return not item_slot_name or not inventory_component or inventory_component.wielded_slot == item_slot_name
-end
-
---- Records Slow and Steady when a wound-up sweep hit something, and forgets the wind-up.
--- The game restores on the first enemy hit and forgets the wind-up at every hit and finished sweep, so
--- one finished sweep stands for at most one restore.
--- ?tab: params sweep-finish event parameters
-local function _finish_charge(params)
-    local instance = Pulses.charge_instance
-    local steps = Pulses.charge_steps
-
-    Pulses.charge_steps = 0
-
-    if not instance or steps <= 0 or rawget(instance, "__deleted") or not params or (params.num_hit_units or 0) <= 0 or not _is_charge_weapon_wielded(instance) then
-        return
-    end
-
-    local template_context = instance.template_context and instance:template_context()
-    local override_data = template_context and template_context.template_override_data
-    local template = instance.template and instance:template()
-    local fixed_percentage = override_data and override_data.toughness_fixed_percentage or template and template.toughness_fixed_percentage
-
-    if fixed_percentage then
-        _add_pulse(fixed_percentage * math_min(steps, Sources.max_charge_steps), false, nil, SOURCE_BLESSING)
-    end
-end
-
 --- Follows the buff events queued for the local player's unit.
 -- Expert Duellist restores 5 % for every blocked attack; the server tells the client about each. A sweep or
--- a pull of the trigger starts a new attack for Restored by Violence. A finished sweep may give Slow and
--- Steady's restore, to which wind-up steps and weapon draws belong as well, and the other blessings follow
--- their own events. While the unit re-simulates, all were seen before.
+-- a pull of the trigger starts a new attack for Restored by Violence, and the blessings follow their own
+-- events. While the unit re-simulates, all were seen before.
 -- tab: buff_extension buff extension the event was queued for
 -- string: event proc event name
 -- ?tab: params event parameters
@@ -676,20 +621,12 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, nil, SOURCE_BLESSING, true)
+    local fraction, is_late = Blessings.on_event(buff_extension, event, params, Pulses.inventory_component)
+
+    _add_pulse(fraction, false, nil, SOURCE_BLESSING, not is_late)
 
     if event == PROC_EVENT_SWEEP_START or event == PROC_EVENT_SHOOT_START then
         _start_attack()
-    elseif event == PROC_EVENT_SWEEP_FINISH then
-        _finish_charge(params)
-    elseif event == PROC_EVENT_WINDUP then
-        local instance = Pulses.charge_instance
-
-        if instance and not rawget(instance, "__deleted") and _is_charge_weapon_wielded(instance) then
-            Pulses.charge_steps = Pulses.charge_steps + 1
-        end
-    elseif event == PROC_EVENT_WIELD then
-        Pulses.charge_steps = 0
     end
 end
 

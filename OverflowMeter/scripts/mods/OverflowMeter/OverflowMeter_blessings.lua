@@ -1,16 +1,20 @@
 --- What the local player's weapon blessings restore, for every pulse module.
 -- The server reports to the client when a blessing's buff activated, not what it restored, and it does
--- not report every blessing. Four kinds are followed without their activations:
+-- not report every blessing. Five kinds are followed without their activations:
 --
 -- * Continuous fire (Inspiring Barrage) restores each time the shots of a burst reach the next step,
 --   times that step (at most 5). The buff also activates when firing stops, which restores nothing. So its
 --   activations are ignored and the steps are followed from the ammunition events, which the client
---   queues itself, with the game's own rule.
+--   queues itself, with the game's own rule. The Kickback and the Thugshot, which reload after every shot,
+--   count the shots of a combo instead, and at its highest count every shot restores.
 -- * On-kill blessings (Gloryhunter, Reassuringly Accurate, Born in Blood) restore once per kill. A
 --   client never hears of the first two, and one activation of the third can stand for several kills.
 --   They are counted from the attack reports, which reach every client.
 -- * Syphon (Relic Blade) restores once per powered sweep, on the third enemy it hits. A client never hears
 --   of it. It is followed from the sweeps and hits, which the client queues itself.
+-- * Slow and Steady (two-handed mauls and the Ogryn's hammers and pickaxes) restores on the first hit after
+--   a wind-up, times the wind-up steps (at most 3). Its buff activates on much more than that hit, so it is
+--   followed from the wind-ups, hits and sweeps.
 -- * Chained hits (Confident Strike) are followed from the sweeps by `OverflowMeter_chained_hits.lua`.
 --
 -- Every other blessing restores once per activation: a fixed percentage from the tier's override data
@@ -24,6 +28,9 @@
 -- once from the gun's own weapon template. Bleeding and burning share one profile between all their
 -- sources: they count only for a gun that causes them itself.
 --
+-- `OverflowMeter_sweeps.lua` counts the enemies of each sweep from the same events, for the blessings here and
+-- for the pulse modules.
+--
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._blessings`. The active pulse module
 -- passes it the buff instances, events and kills, and records the restores it returns.
 -- module: OverflowMeter_blessings
@@ -36,10 +43,12 @@ local DamageProfileTemplates = require("scripts/settings/damage/damage_profile_t
 local DamageSettings = require("scripts/settings/damage/damage_settings")
 local WeaponTemplates = require("scripts/settings/equipment/weapon_templates/weapon_templates")
 local ChainedHits = mod._chained_hits
+local Sweeps = mod._sweeps
 
 local Managers = Managers
 local ScriptUnit = ScriptUnit
 local math_floor = math.floor
+local math_max = math.max
 local math_min = math.min
 local next = next
 local pairs = pairs
@@ -61,13 +70,20 @@ local PROC_EVENT_AMMO_CONSUMED = proc_events.on_ammo_consumed or "on_ammo_consum
 local PROC_EVENT_HIT = proc_events.on_hit or "on_hit"
 local PROC_EVENT_SWEEP_START = proc_events.on_sweep_start or "on_sweep_start"
 local PROC_EVENT_SWEEP_FINISH = proc_events.on_sweep_finish or "on_sweep_finish"
+local PROC_EVENT_WINDUP = proc_events.on_windup_trigger or "on_windup_trigger"
+local PROC_EVENT_WIELD = proc_events.on_wield or "on_wield"
 --- Squared distance within which a ranged kill counts as close for Born in Blood (12.5 m).
 local CLOSE_RANGE_SQUARED = DamageSettings.ranged_close_squared or 156.25
 --- Steps of continuous fire that raise the restore further.
 local MAX_FIRE_STEPS = 5
---- How long after the gun was put away a client still hears of enemies that bled or burned to death with
--- it in hand, in seconds: the round trip to the server and a few frames.
+--- Wind-up steps of Slow and Steady that raise the restore further.
+local MAX_CHARGE_STEPS = 3
+--- How long after the gun was put away a client still hears of enemies that bled or burned to death, or that
+-- a grenade killed, with it in hand, in seconds: the round trip to the server and a few frames.
 local REPORT_DELAY = 0.2
+--- The kind of the shooting actions that fire a real projectile. Of all guns only the grenade launchers
+-- (Rumbler, Grenadier Gauntlet) have one; the others hit at once.
+local ACTION_KIND_PROJECTILE = "shoot_projectile"
 
 --- The on-kill blessings' kinds, by the end of their template names.
 local KILL_KINDS = {
@@ -83,6 +99,14 @@ local DAMAGE_OVER_TIME_PROFILES = {
     bleed = "bleeding",
     flamer_assault = "burning",
     phosphor_burn = "phosphor_burning"
+}
+
+--- The Slow and Steady blessings. No class lists them among its Toughness blessings, so their activations never
+-- come here.
+local CHARGE_TIME_TEMPLATES = {
+    weapon_trait_bespoke_maul_2h_p1_toughness_on_hit_based_on_charge_time = true,
+    weapon_trait_bespoke_ogryn_hammer_2h_p1_toughness_on_hit_based_on_charge_time = true,
+    weapon_trait_bespoke_ogryn_pickaxe_2h_p1_toughness_on_hit_based_on_charge_time = true
 }
 
 --- Which kind of followed blessing a template is, filled as templates are met: one of the on-kill kinds,
@@ -101,15 +125,21 @@ local SPECIAL_ATTACK_HITS = 3
 local special_instance = nil
 local special_ready = false
 
+--- The equipped weapon's Slow and Steady, and the wind-up steps since the last hit, sweep or weapon change.
+local charge_instance = nil
+local charge_steps = 0
+
 --- The on-kill blessings of the equipped gun, one buff instance per kind.
 local elite_instance, crit_instance, close_instance = nil, nil, nil
 
 --- That gun: its slot, the slot's component, which knows when the gun was last put away, and the names
--- of the damage profiles it kills with, as keys. `knows_gun` is false when its template is unknown.
+-- of the damage profiles it kills with, as keys. `knows_gun` is false when its template is unknown,
+-- `is_launcher` true when its shots can kill long after they were fired.
 local gun_slot_name = nil
 local gun_component = nil
 local gun_profiles = {}
 local knows_gun = false
+local is_launcher = false
 
 --- The local player's `inventory` component, and whether this machine is the server.
 local inventory = nil
@@ -164,17 +194,21 @@ Blessings.reset = function()
     fire_step = 0
     special_instance = nil
     special_ready = false
+    charge_instance = nil
+    charge_steps = 0
 
     elite_instance, crit_instance, close_instance = nil, nil, nil
     gun_slot_name = nil
     gun_component = nil
     knows_gun = false
+    is_launcher = false
     inventory = nil
     is_host = false
 
     table_clear(gun_profiles)
 
     ChainedHits.reset()
+    Sweeps.reset()
 end
 
 -- ----------------------------------------------------------------------------
@@ -224,6 +258,8 @@ end
 local function _learn_gun(context)
     table_clear(gun_profiles)
 
+    is_launcher = false
+
     local item = context and context.item
     local template_name = item and (item.weapon_progression_template or item.weapon_template)
     local template = template_name and rawget(WeaponTemplates, template_name)
@@ -235,6 +271,10 @@ local function _learn_gun(context)
         for _, action in pairs(actions) do
             if not action.override_origin_slot_func then
                 _add_profiles(action, visited)
+
+                if action.kind == ACTION_KIND_PROJECTILE then
+                    is_launcher = true
+                end
             end
         end
     end
@@ -268,7 +308,7 @@ end
 -- ?tab: unit_data_extension local player's unit data extension
 Blessings.refresh = function(buff_extension, sources, unit_data_extension)
     local buffs = buff_extension.buffs and buff_extension:buffs()
-    local found_fire, found_special, found_elite, found_crit, found_close = nil, nil, nil, nil, nil
+    local found_fire, found_special, found_charge, found_elite, found_crit, found_close = nil, nil, nil, nil, nil, nil
 
     if buffs then
         local templates = sources.weapon_toughness_proc_templates
@@ -278,7 +318,9 @@ Blessings.refresh = function(buff_extension, sources, unit_data_extension)
             local instance = buffs[i]
             local template_name = instance.template_name and instance:template_name()
 
-            if template_name and templates[template_name] then
+            if template_name and CHARGE_TIME_TEMPLATES[template_name] then
+                found_charge = instance
+            elseif template_name and templates[template_name] then
                 if continuous_fire_templates[template_name] then
                     found_fire = instance
                 else
@@ -306,6 +348,11 @@ Blessings.refresh = function(buff_extension, sources, unit_data_extension)
     if found_special ~= special_instance then
         special_instance = found_special
         special_ready = false
+    end
+
+    if found_charge ~= charge_instance then
+        charge_instance = found_charge
+        charge_steps = 0
     end
 
     local kill_instance = found_elite or found_close or found_crit
@@ -350,18 +397,31 @@ end
 -- Continuous fire
 -- ----------------------------------------------------------------------------
 
---- Returns the step the running burst has reached, without the cap, as the game counts it.
+--- Returns the step the running burst has reached, without the cap, as the game counts it. For the guns that
+-- reload after every shot (`use_combo`) that is the count of their combo; at the highest one the game can
+-- count to, every shot restores.
 -- tab: instance the continuous-fire blessing's buff instance
 -- treturn: number
+-- treturn: ?bool true when the shot restores although the step is no higher than before
 local function _reached_step(instance)
     local data = instance._template_data
+    local template = instance:template()
+
+    if template.use_combo then
+        local weapon_action = data and data.weapon_action_component
+        local combo_count = weapon_action and weapon_action.combo_count or 0
+        local network_constants = rawget(_G, "NetworkConstants")
+        local combo_constant = network_constants and network_constants.action_combo_count
+
+        return combo_count, combo_constant ~= nil and combo_count == combo_constant.max
+    end
+
     local status = data and data.shooting_status_component
 
     if not status then
         return 0
     end
 
-    local template = instance:template()
     local step_func = template.continuous_fire_step_func
     local shots_per_step = step_func and step_func(data, instance:template_context()) or template.continuous_fire_step or 1
 
@@ -405,11 +465,11 @@ local function _on_ammo_consumed(inventory_component)
     end
 
     local previous_step = fire_step
-    local step = _reached_step(instance)
+    local step, is_highest_combo = _reached_step(instance)
 
     fire_step = step
 
-    if step <= previous_step then
+    if step <= previous_step and not is_highest_combo then
         return nil
     end
 
@@ -421,6 +481,22 @@ end
 -- ----------------------------------------------------------------------------
 -- Syphon
 -- ----------------------------------------------------------------------------
+
+--- Returns whether a hit was a melee blow with the weapon of a blessing. A lunge or slide into enemies names no
+-- weapon.
+-- tab: params hit event parameters
+-- ?tab: context the blessing's template context
+-- treturn: bool
+local function _is_own_blow(params, context)
+    if params.attack_type ~= ATTACK_TYPE_MELEE then
+        return false
+    end
+
+    local item = context and context.item
+    local attacking_item = params.attacking_item
+
+    return not item or attacking_item ~= nil and attacking_item.name == item.name
+end
 
 --- Notes the start of a sweep: only a powered one can restore.
 -- ?tab: params sweep-start event parameters
@@ -439,19 +515,18 @@ end
 --- Returns what the powered sweep restores for one hit: once, on the enemy that completes the number the
 -- blessing asks for. Only called while such a sweep runs.
 -- ?tab: params hit event parameters
+-- number: num_hit_units enemies the sweep has hit so far by the own count
 -- treturn: ?number fraction of maximum Toughness
-local function _on_special_hit(params)
+local function _on_special_hit(params, num_hit_units)
     local instance = special_instance
 
-    if not instance or _is_gone(instance) or not params or params.attack_type ~= ATTACK_TYPE_MELEE then
+    if not instance or _is_gone(instance) or not params then
         return nil
     end
 
     local context = instance.template_context and instance:template_context()
-    local item = context and context.item
-    local attacking_item = params.attacking_item
 
-    if item and (not attacking_item or attacking_item.name ~= item.name) then
+    if not _is_own_blow(params, context) then
         return nil
     end
 
@@ -460,7 +535,7 @@ local function _on_special_hit(params)
     local buff_data = override_data and override_data.buff_data or template and template.buff_data
     local required_num_hits = buff_data and buff_data.required_num_hits or SPECIAL_ATTACK_HITS
 
-    if (params.target_number or 0) < required_num_hits then
+    if math_max(params.target_number or 0, num_hit_units) < required_num_hits then
         return nil
     end
 
@@ -470,28 +545,120 @@ local function _on_special_hit(params)
 end
 
 -- ----------------------------------------------------------------------------
+-- Slow and Steady
+-- ----------------------------------------------------------------------------
+
+--- Counts a wind-up step of the weapon with the blessing.
+-- ?tab: inventory_component local player's `inventory` component
+local function _on_windup(inventory_component)
+    local instance = charge_instance
+
+    if instance and not _is_gone(instance) and _is_wielded(instance, inventory_component) then
+        charge_steps = charge_steps + 1
+    end
+end
+
+--- Returns what the wind-up gives and forgets it.
+-- tab: instance the blessing's buff instance
+-- treturn: ?number fraction of maximum Toughness
+local function _spend_charge(instance)
+    local fixed_percentage = _fixed_percentage(instance)
+    local steps = math_min(charge_steps, MAX_CHARGE_STEPS)
+
+    charge_steps = 0
+
+    return fixed_percentage and fixed_percentage * steps
+end
+
+--- Returns what one hit restores after a wind-up. Only called while there is one.
+-- The first blow with the weapon takes the whole wind-up, whatever it hits: a barrel or another prop the game
+-- reports a hit for counts like an enemy, and leaves nothing for the enemies after it.
+-- ?tab: params hit event parameters
+-- treturn: ?number fraction of maximum Toughness
+local function _on_charged_hit(params)
+    local instance = charge_instance
+
+    if not instance or _is_gone(instance) or not params or not _is_own_blow(params, instance.template_context and instance:template_context()) then
+        return nil
+    end
+
+    return _spend_charge(instance)
+end
+
+--- Returns what a finished sweep restored whose hits no event told of, and forgets the wind-up, as the game does.
+-- The game queues no hit event while it re-simulates the unit, but the number of enemies it sends at the
+-- end includes those it hit then.
+-- ?tab: params sweep-finish event parameters
+-- ?tab: inventory_component local player's `inventory` component
+-- treturn: ?number fraction of maximum Toughness
+local function _finish_charge(params, inventory_component)
+    local instance = charge_instance
+
+    if charge_steps > 0 and instance and not _is_gone(instance) and params and (params.num_hit_units or 0) > 0 and _is_wielded(instance, inventory_component) then
+        return _spend_charge(instance)
+    end
+
+    charge_steps = 0
+
+    return nil
+end
+
+-- ----------------------------------------------------------------------------
 -- Events
 -- ----------------------------------------------------------------------------
 
+--- Returns what the blessings restore for one finished sweep. The Delver's Pickaxe can have both of them.
+-- tab: buff_extension local player's buff extension
+-- ?tab: params sweep-finish event parameters
+-- ?tab: inventory_component local player's `inventory` component
+-- treturn: ?number fraction of maximum Toughness
+-- treturn: ?bool true when Slow and Steady is part of it, which the game restored at the hit
+local function _on_sweep_finish(buff_extension, params, inventory_component)
+    special_ready = false
+
+    Sweeps.on_sweep_finish()
+
+    local chained_fraction = ChainedHits.on_sweep_finish(buff_extension, params, inventory_component)
+    local charge_fraction = _finish_charge(params, inventory_component)
+
+    if charge_fraction then
+        return charge_fraction + (chained_fraction or 0), true
+    end
+
+    return chained_fraction
+end
+
 --- Returns what a blessing restores for one buff event the local player's own actions queued.
--- The events come before the game applies the restore, and all these restores ignore the Toughness stat
--- buffs. The caller skips events while the unit re-simulates, as they were followed the first time.
+-- All these restores ignore the Toughness stat buffs and come after their event. The exception is Slow and
+-- Steady for a hit the client only found while re-simulating the unit: it is known at the end of the sweep, when
+-- the game may have applied it already. The caller skips events while the unit re-simulates, as they were
+-- followed the first time.
 -- tab: buff_extension local player's buff extension
 -- string: event proc event name
 -- ?tab: params event parameters
 -- ?tab: inventory_component local player's `inventory` component
 -- treturn: ?number fraction of maximum Toughness
+-- treturn: ?bool true when the game may have applied the restore before this event
 Blessings.on_event = function(buff_extension, event, params, inventory_component)
     if event == PROC_EVENT_HIT then
-        return special_ready and _on_special_hit(params) or nil
+        local num_hit_units = Sweeps.on_hit(params)
+
+        if special_ready then
+            return _on_special_hit(params, num_hit_units)
+        elseif charge_steps > 0 then
+            return _on_charged_hit(params)
+        end
     elseif event == PROC_EVENT_AMMO_CONSUMED then
         return _on_ammo_consumed(inventory_component)
     elseif event == PROC_EVENT_SWEEP_START then
+        Sweeps.on_sweep_start()
         _on_sweep_start(params, inventory_component)
     elseif event == PROC_EVENT_SWEEP_FINISH then
-        special_ready = false
-
-        return ChainedHits.on_sweep_finish(buff_extension, params, inventory_component)
+        return _on_sweep_finish(buff_extension, params, inventory_component)
+    elseif event == PROC_EVENT_WINDUP then
+        _on_windup(inventory_component)
+    elseif event == PROC_EVENT_WIELD then
+        charge_steps = 0
     end
 
     return nil
@@ -504,7 +671,7 @@ end
 --- Returns whether the gun was in hand when the server handled a kill reported now.
 -- When hosting that is now. A client hears of the kill later and may have put the gun away since. For a
 -- shot or a blow that is no matter, as the gun must have been in hand to deal it. Bleeding and burning
--- go on afterwards, so for those the time since then decides.
+-- go on afterwards, and a grenade can kill long after it was fired, so for those the time since then decides.
 -- string: attack_type attack type of the kill
 -- treturn: bool
 local function _was_in_hand(attack_type)
@@ -516,7 +683,7 @@ local function _was_in_hand(attack_type)
         return false
     end
 
-    if knows_gun and attack_type ~= ATTACK_TYPE_BUFF then
+    if knows_gun and (attack_type == ATTACK_TYPE_MELEE or attack_type ~= ATTACK_TYPE_BUFF and not is_launcher) then
         return true
     end
 
@@ -594,7 +761,8 @@ end
 -- ----------------------------------------------------------------------------
 
 --- Returns what an activated blessing restored.
--- Continuous fire, chained hits, Syphon and the on-kill blessings are counted from other events, also when hosting, where the game reports their activations too.
+-- Continuous fire, chained hits, Syphon and the on-kill blessings are counted from other events, also when
+-- hosting, where the game reports their activations too.
 -- tab: instance buff instance that activated
 -- string: template_name its template name, one of the archetype's Toughness blessings
 -- tab: sources the archetype's source tables

@@ -1,10 +1,14 @@
 --- The HUD element that samples Toughness and draws the meter and the summary panel.
--- Once a second it checks whether the local player is in a mission as a tracked archetype
--- (Skitarii, Veteran, Zealot, Psyker or Sister Novitiate) and wires up that archetype's sources and pulse module;
+-- Once a second it checks whether the local player is in a mission as a tracked archetype, which
+-- every class of the game is, and wires up that archetype's sources and pulse module;
 -- sharing is tracked as well when the build has its archetype's sharing talent (a Skitarius with
--- Power Overflow, a Veteran with Born Leader or a Sister Novitiate with Shared Boon). Every frame it adds up what the replicated
--- Toughness bar gained, and updates a pulse module that follows a value every frame (the Psyker's
--- Peril, the Skitarius' health and overload stacks, the Sister Novitiate's uncertain kills). Four times a second it samples: it takes the bar's gains since the last sample, sums the
+-- Power Overflow, a Veteran with Born Leader or a Sister Novitiate with Shared Boon). Every frame it
+-- adds up what the replicated Toughness bar gained, and updates a pulse module that follows
+-- something every frame (the Psyker's Peril, the Skitarius' health and overload stacks, the Veteran's
+-- Focus Target, the Sister Novitiate's uncertain kills, the Hive Scum's marks and timers, the enemies
+-- the Ogryn's charge hits, and on a client the restores of the Arbitrator, the Hive Scum and the Ogryn
+-- that wait for the bar).
+-- Four times a second it samples: it takes the bar's gains since the last sample, sums the
 -- active continuous sources (Skitarii) or the modelled at-full regeneration (every other
 -- archetype), drains the pulse queues and adds the sample to the mission statistics. With a
 -- sharing talent it also counts the allies in Coherency and those missing Toughness and feeds the

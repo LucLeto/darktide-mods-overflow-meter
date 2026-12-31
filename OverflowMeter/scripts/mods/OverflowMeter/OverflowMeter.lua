@@ -5,8 +5,8 @@
 -- Every setting is cached in `mod._settings` and refreshed per changed id. The modules are
 -- loaded in dependency order through `mod:io_dofile` and stored on `mod`: the mission
 -- statistics, what the pulse modules share (the check for refused replenishes, the missing
--- Toughness before a restore, the Confident Strike chain and the other weapon blessings), the
--- Skitarii, Veteran, Zealot, Psyker and Sister Novitiate sources and pulses, the scoreboard
+-- Toughness before a restore, the restores a client predicts, the Confident Strike chain and the
+-- other weapon blessings), the sources and pulses of every class, the scoreboard
 -- snapshot with its optional adapters, mission summary sharing and the Session Stats rows. The HUD element
 -- (`ui/OverflowMeter_hud_element.lua`) is registered last and reaches everything through these
 -- `mod` fields.
@@ -193,6 +193,8 @@ end
 mod._stats = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_stats")
 mod._blocked_replenish = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_blocked_replenish")
 mod._headroom = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_headroom")
+mod._predicted = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_predicted")
+mod._sweeps = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sweeps")
 mod._chained_hits = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_chained_hits")
 mod._blessings = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_blessings")
 mod._sources = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sources")
@@ -205,9 +207,15 @@ mod._sources_psyker = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/Ov
 mod._pulses_psyker = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_pulses_psyker")
 mod._sources_dauntless = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sources_dauntless")
 mod._pulses_dauntless = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_pulses_dauntless")
+mod._sources_adamant = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sources_adamant")
+mod._pulses_adamant = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_pulses_adamant")
+mod._sources_broker = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sources_broker")
+mod._pulses_broker = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_pulses_broker")
+mod._sources_ogryn = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_sources_ogryn")
+mod._pulses_ogryn = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_pulses_ogryn")
 
 --- Source models by archetype name, as returned by `player:archetype_name()` (Skitarii is `cryptic`,
--- Sister Novitiate is `dauntless`).
+-- Sister Novitiate `dauntless`, Arbitrator `adamant` and Hive Scum `broker`).
 -- An archetype listed here has its mission statistics tracked; the live meter additionally needs
 -- its sharing talent (see `ARCHETYPES` in the HUD element).
 mod._sources_by_archetype = {
@@ -215,7 +223,10 @@ mod._sources_by_archetype = {
     veteran = mod._sources_veteran,
     zealot = mod._sources_zealot,
     psyker = mod._sources_psyker,
-    dauntless = mod._sources_dauntless
+    dauntless = mod._sources_dauntless,
+    adamant = mod._sources_adamant,
+    broker = mod._sources_broker,
+    ogryn = mod._sources_ogryn
 }
 
 --- Pulse modules by archetype name; the HUD element enables the one for the local player.
@@ -224,7 +235,10 @@ mod._pulses_by_archetype = {
     veteran = mod._pulses_veteran,
     zealot = mod._pulses_zealot,
     psyker = mod._pulses_psyker,
-    dauntless = mod._pulses_dauntless
+    dauntless = mod._pulses_dauntless,
+    adamant = mod._pulses_adamant,
+    broker = mod._pulses_broker,
+    ogryn = mod._pulses_ogryn
 }
 
 --- The pulse module the HUD element enabled for the local player, or nil. The shared hooks
@@ -282,6 +296,23 @@ mod:hook_safe(CLASS.PlayerUnitBuffExtension, "add_proc_event", function (self, e
 
     if on_proc_event then
         on_proc_event(self, event, params)
+    end
+end)
+
+-- A player got a new buff. When hosting this runs for every player and bot, so the pulse module checks the
+-- buff extension itself. Further stacks of a buff that is already there do not come here. The server sends
+-- a buff it added after what it restored in the same moment.
+mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_on_add_buff", function (self, buff_instance)
+    local pulses = mod._active_pulses
+
+    if not pulses or not pulses.enabled then
+        return
+    end
+
+    local on_buff_added = pulses.on_buff_added
+
+    if on_buff_added then
+        on_buff_added(self, buff_instance)
     end
 end)
 

@@ -4,7 +4,7 @@ Scripted, repeatable Toughness trials for Overflow Meter in the Psykhanium. Deve
 
 `ofm_runner.lua` spawns a passive enemy, sets your Toughness bar to a chosen missing amount, kills the enemy once through the game's own damage code, and compares the game's sums with the mod's for exactly that moment. Every run therefore has the same number of samples in the same bar states.
 
-**Status: works in the game. First runs on 2026-12-30: Veteran (`first`, `single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed. On the Zealot it found a bug in `OverflowMeter_headroom.lua`.**
+**Status: works in the game. First runs on 2026-12-30: Veteran (`first`, `single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed. On the Zealot it found a bug in `OverflowMeter_headroom.lua`. No runs with the Arbitrator, Hive Scum or Ogryn yet.**
 
 ## What one plan contains
 
@@ -19,7 +19,7 @@ For each trial it compares, per source, how often it restored and how much it as
 
 ## Before a run
 
-- Psykhanium, this PC hosting, nobody else connected, a class the mod tracks (Skitarius, Veteran, Zealot, Psyker, Sister Novitiate).
+- Psykhanium, this PC hosting, nobody else connected, any class: the mod tracks all eight.
 - Overflow Meter's debug build and LuaExec (`dt-cli`) loaded.
 - Melee weapon in hand, open floor ahead of you, all menus closed, game window focused.
 - For exact numbers use a build without regeneration talents.
@@ -70,6 +70,7 @@ With `"hand"` you make the kills yourself when the chat asks for it. That run is
 
 - How the mod behaves as a client in an online mission: late reports, a bar that moves before the report. The game's true amounts do not exist there.
 - That a real swing reaches the same point: hit detection, critical rolls and combo counting are skipped. The `hand` run covers part of that.
+- Restores that no kill sets off, such as the Arbitrator's blocks and charge, the Hive Scum's stimms, or the Ogryn's swings, charge and shouts. Play those by hand and compare the sums per source in the log.
 
 ## Offline test
 

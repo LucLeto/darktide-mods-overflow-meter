@@ -1,7 +1,7 @@
 # darktide-mods-overflow-meter
 Overflow Meter adds a multiplayer-focused HUD for the invisible Toughness-sharing talents: the **Skitarii** *Power Overflow*, the **Veteran** *Born Leader* and the **Sister Novitiate** *Shared Boon*. All three are processed by the server and share none of their values with multiplayer clients, so the mod estimates when and how effectively you share Toughness with nearby teammates, showing Coherency, team demand, and approximate Toughness offered in real time. The meter detects your class automatically and adapts its labels and estimation model to whichever talent you have equipped.
 
-Its [mission summary](#mission-summary) - how much Toughness you generated, how much of it replenished you and how much overflowed against your cap - does not need a sharing talent: it is tracked for Skitarii, Veterans and Sisters Novitiate with or without their sharing talent, and for **Zealots** and **Psykers**.
+Its [mission summary](#mission-summary) - how much Toughness you generated, how much of it replenished you and how much overflowed against your cap - does not need a sharing talent. It is tracked for every class: Skitarii, Veterans and Sisters Novitiate with or without their sharing talent, **Zealots**, **Psykers**, **Arbitrators**, **Hive Scum** and **Ogryns**.
 
 ## Display
 
@@ -55,7 +55,7 @@ Binding it to `TAB` pairs it with the game's own Tactical Overlay, so both appea
 
 **Only `Replenished` is observed**, read from your own replicated Toughness bar. Everything else is inferred and is therefore prefixed with `~`, the same estimate marker the live meter uses.
 
-**Builds without a sharing talent.** Generated, Replenished and Overflowed are tracked for every supported class: Skitarii, Veterans and Sisters Novitiate with or without their sharing talent, Zealots ([sources](#zealot-replenishment-sources)) and Psykers ([sources](#psyker-replenishment-sources)). Other classes are not tracked yet. Shared and Efficiency only apply with Power Overflow, Born Leader or Shared Boon, so for every other build they are shown as *not applicable* rather than as 0:
+**Builds without a sharing talent.** Generated, Replenished and Overflowed are tracked for every class: Skitarii, Veterans and Sisters Novitiate with or without their sharing talent, Zealots ([sources](#zealot-replenishment-sources)), Psykers ([sources](#psyker-replenishment-sources)), Arbitrators ([sources](#arbitrator-replenishment-sources)), Hive Scum ([sources](#hive-scum-replenishment-sources)) and Ogryns ([sources](#ogryn-replenishment-sources)). Shared and Efficiency only apply with Power Overflow, Born Leader or Shared Boon, so for every other build they are shown as *not applicable* rather than as 0:
 
 * The summary panel and the Session Stats rows show `-`, and the chat line leaves both values out.
 * Scoreboard shows `-` and Another Scoreboard its own `—`.
@@ -323,7 +323,7 @@ All amounts are % of maximum Toughness and scale with Toughness-replenish stat b
 | Strength in Congregation | 1 % per second for each ally in Coherency. | Your allies in Coherency. |
 | Sanctified Restoration | 1.5 % per second for each burning or sanctified enemy within 12.5 m, at most 7.5 %. | The enemies around you and their debuffs, looked up once a second. |
 
-Weapon blessings ignore Toughness-replenish stat buffs, except Momentum. [How weapon blessings are counted](#how-weapon-blessings-are-counted) applies to them as well; Slow and Steady is counted from your own heavy attacks:
+Weapon blessings ignore Toughness-replenish stat buffs, except Momentum. [How weapon blessings are counted](#how-weapon-blessings-are-counted) applies to them as well:
 
 | Blessing | Mechanics |
 | --- | --- |
@@ -344,14 +344,15 @@ Not counted:
 
 When a blessing activates, the server tells your client that it did, but not what it restored, and about some blessings it says nothing at all. So only the blessings that restore once per reported activation are counted from it. The others are followed with the game's own rule, for every class, online and when you host:
 
-* **Confident Strike** restores only from the second chained hit on: counted from your own melee sweeps.
+* **Confident Strike** restores only from the second chained hit on: counted from your own melee sweeps. The mod keeps its own count of the enemies a swing hits, because the game's count on your client starts again when the server corrects you in the middle of a swing.
 * **Inspiring Barrage** restores each time a burst reaches the next step, times that step (at most 5). It also activates when you stop firing, which restores nothing: counted from your own shots, not from the activations.
 * **Gloryhunter, Reassuringly Accurate and Born in Blood** restore once per kill with the weapon that carries them, while it is in hand: counted from the attack reports, which every client receives. A report does not name the weapon, so the mod recognises it by the kind of damage only that weapon deals.
 * **Syphon** (Relic Blade) restores once per powered attack, on the third enemy it hits: counted from your own swings and hits.
+* **Slow and Steady** restores once per charged heavy attack, on the first enemy it hits, for each step it was charged (at most 3): counted from your own attacks and hits.
 
 ## Zealot replenishment sources
 
-The Zealot has no Toughness-sharing talent, so there is no live meter; only the mission statistics (Generated, Replenished, Overflowed) are tracked. Everything that replenishes you while you are **below** full is read from your own Toughness bar, whatever its source. What the bar cannot show - Toughness clamped at your cap or replenished while already full - is reconstructed from client-side signals. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (Martyrdom, curios) unless noted. Values are taken from the game's own settings.
+The Zealot has no Toughness-sharing talent, so there is no live meter; only the mission statistics (Generated, Replenished, Overflowed) are tracked. Everything that replenishes you while you are **below** full is read from your own Toughness bar, whatever its source. What the bar cannot show - Toughness clamped at your cap or replenished while already full - is reconstructed from client-side signals. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (Martyrdom) unless noted. Values are taken from the game's own settings.
 
 | Source | Mechanics | How the overflow is tracked |
 | --- | --- | --- |
@@ -380,7 +381,7 @@ Not counted while at full Toughness, because they are not part of your build:
 
 ## Psyker replenishment sources
 
-The Psyker has no Toughness-sharing talent either, so only the mission statistics are tracked, the same way as for the [Zealot](#zealot-replenishment-sources): everything below full is read from your Toughness bar, and what the bar cannot show is reconstructed. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (Empyric Resolve's −30 %, Warp Ghost's +25 %, curios) unless noted. Values are taken from the game's own settings.
+The Psyker has no Toughness-sharing talent either, so only the mission statistics are tracked, the same way as for the [Zealot](#zealot-replenishment-sources): everything below full is read from your Toughness bar, and what the bar cannot show is reconstructed. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (Empyric Resolve's −30 %, Warp Ghost's +25 %) unless noted. Values are taken from the game's own settings.
 
 | Source | Mechanics | How the overflow is tracked |
 | --- | --- | --- |
@@ -399,6 +400,112 @@ The Psyker has no Toughness-sharing talent either, so only the mission statistic
 | Weapon blessings | Fixed-percentage blessings ignore stat buffs. The Force Greatsword's multi-hit blessing restores 12–15 % per proc depending on tier, and does scale with stat buffs. Confident Strike restores only from the second chained hit on. | See [How weapon blessings are counted](#how-weapon-blessings-are-counted). |
 
 Soulstealer, Warp Expenditure's per-hit restore, Quietude and Psychic Leeching are restores that only the server runs, so they are counted from what triggers them on every machine, also when you host; so are Disrupt Destiny and Essence Harvest, from their buffs. The client-side replenish requests and refused replenishes work as described for the Zealot. A teammate's Telekine Dome is support you receive and stays out of your totals.
+
+## Arbitrator replenishment sources
+
+No talent of the Arbitrator shares Toughness, so only the mission statistics are tracked, the same way as for the [Zealot](#zealot-replenishment-sources): everything below full is read from your Toughness bar, and what the bar cannot show is reconstructed. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs, which come from teammates (such as an Ogryn's Stay Close!), unless noted. Values are taken from the game's own settings, icons from kuli's guide (see [Credits & Sources](#credits--sources)).
+
+| Source | Icon | Mechanics | How the overflow is tracked |
+| --- | --- | --- | --- |
+| Melee Kill | - | 5 % per melee kill of your own. Kills by the Cyber-Mastiff do not count here. | Local attack reports. |
+| Castigator's Stance | <img src="https://images.steamusercontent.com/ugc/14475397628006175909/02FACE51FBCCB0C908B085391245EA40569F4FAF/" width="44"> | Replenishes your maximum Toughness on use; ignores stat buffs. | The stance's buff, which the server syncs to you. |
+| Commendation from Condemnation (Break the Line) | <img src="https://images.steamusercontent.com/ugc/12871115722872492745/3025D0AB82FEFB0730C2C1BE14F81E3CA1E7CA51/" width="44"> | 20 % for each Elite, Specialist or Monstrosity hit by the charge or by the shout that ends it, at most 100 % per charge. | Local attack reports of the charge. |
+| Nuncio-Aquila | <img src="https://images.steamusercontent.com/ugc/14198061725423445075/52E9B6C0AA235993206EE7C8CFAF889F305FF9A1/" width="44"> | 5 %/s within 7.5 m of the drone, 7.5 %/s with the augmented version. | The drone's own client-side replenish request, for your own drone. |
+| Execution Order | <img src="https://images.steamusercontent.com/ugc/12542803922326555419/4461CB50111B62A6C72EB26ABC9708EFF7EB45FD/" width="44"> | 15 % when you or your Cyber-Mastiff kill a marked enemy. | The buff each such kill gives you, which the server syncs to you. |
+| Terminal Decree (Terminus Warrant) | <img src="https://images.steamusercontent.com/ugc/18102879054307057693/C6EB9B3B26B3228390966CBE6323352EEC3964D1/" width="44"> | 1 % for each stack of Melee or Ranged Justice you spend by drawing that weapon, at most 20 %. Allies in Coherency get the same. | The buff the draw gives you, and your stacks at that moment. |
+| Will of the Lex (Forceful) | <img src="https://images.steamusercontent.com/ugc/16923207309941077032/53431D4D6BCDC90ABB94DF50E679F432722D69F6/" width="44"> | 0.5 %/s for each stack of Forceful, at most 5 %/s. | Your stacks, which the server syncs to you. |
+| Target Neutralised | <img src="https://images.steamusercontent.com/ugc/9262719998403577237/81C8801E2356593C90E1466792E6E61B72CFB072/" width="44"> | 10 % when you or your Cyber-Mastiff kill an Elite or Specialist, and another 10 % over 4 s (2.5 %/s). Every kill starts its own 4 s, so several run at once. | The buff each such kill gives you, when it arrives and while it runs. |
+| Up Close | <img src="https://images.steamusercontent.com/ugc/14372364880168008269/97DEE9E652722520A9E51655047690B22B1BB567/" width="44"> | 5 % for each kill within 12.5 m, yours or your Cyber-Mastiff's. Enemies that bleed or burn to death do not count. | Local attack reports. |
+| Force of Will | <img src="https://images.steamusercontent.com/ugc/18427250029138196586/FB031175F4DBFFAD1F41EBDB028FE14A7CEB064E/" width="44"> | 7.5 % when a melee attack staggers the first enemy it hits. Break the Line restores for every enemy it runs into and staggers. With Concussive, a melee weakspot hit counts as a stagger. | When you host, the game's own result of each hit. As a client, an estimate with the game's own stagger calculation. |
+| Shield Plates | <img src="https://images.steamusercontent.com/ugc/12019822945885328481/A7EA95BE7BCD3AE591281711AC94EA3DA16BAF92/" width="44"> | 15 % over 3 s (5 %/s) after a block, refreshed by the next one. A Perfect Block also restores 10 % at once (1 s cooldown). | Its buff, which the server syncs to you, while it runs. A Perfect Block is recognised by its sound. |
+| Walk It Off | <img src="https://images.steamusercontent.com/ugc/10443734143994457842/AC24FEBFE1C8D151DF4BB90656B382CCEB03D6F6/" width="44"> | 10 % over 3 s after spending 1 Stamina. | The talent's own client-side replenish request. |
+| Man and Cyber-Mastiff | <img src="https://images.steamusercontent.com/ugc/9626570701979611030/4FAE89BA1A11A186A0AA17FBF5E7040C4756525B/" width="44"> | 5 %/s while your Cyber-Mastiff is within 8 m. | The talent's own distance check, which also runs on your client. |
+| Canine Morale | <img src="https://images.steamusercontent.com/ugc/13321677033499413576/00BA6A3B4233A83B395D30AB9167B6B29F71A66D/" width="44"> | 10 % over 5 s when you or your Cyber-Mastiff kill the enemy it has pinned. Allies in Coherency get the same. | The talent's own client-side replenish request, if your build has the talent. |
+
+Weapon blessings ignore Toughness-replenish stat buffs. [How weapon blessings are counted](#how-weapon-blessings-are-counted) applies to them as well:
+
+| Blessing | Mechanics |
+| --- | --- |
+| Inspiring Barrage | 1-4 % per step of continuous fire, times the step (at most 5): Braced Autogun, Shredder Autopistol, Spearhead Boltgun. |
+| Gloryhunter | Per Elite kill: 18-30 % on the Bolt Pistol, Quickdraw Stub Revolver and Subductor Shotpistol and Riot Shield, 10-16 % on the Spearhead Boltgun. |
+| Born in Blood | 4.5-6 % per ranged kill within 12.5 m: Exterminator Shotgun. |
+| Confident Strike | 5-8 % per chained hit, from the second one on: Arbites Shock Maul, Shock Maul and Suppression Shield. |
+
+The client-side replenish requests and refused replenishes work as described for the Zealot. Castigator's Stance, Commendation from Condemnation and the Nuncio-Aquila still restore in fire and gas.
+
+Not counted while at full Toughness, because they are not part of your build:
+
+* What another Arbitrator gives you: their Nuncio-Aquila, Terminal Decree and Canine Morale.
+* Mortis Trials rewards that restore Toughness.
+
+## Hive Scum replenishment sources
+
+The Hive Scum has no Toughness-sharing talent either, so only the mission statistics are tracked, the same way as for the [Zealot](#zealot-replenishment-sources). Only the server runs these restores, so they are counted from what triggers them on every machine, also when you host. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (the bonus of Barrage and Tank while the Cartel Special acts) unless noted. Values are taken from the game's own settings, icons from kuli's guide (see [Credits & Sources](#credits--sources)).
+
+| Source | Icon | Mechanics | How the overflow is tracked |
+| --- | --- | --- | --- |
+| Melee Kill | - | 5 % per melee kill. | Local attack reports. |
+| Voice of Tertium | <img src="https://images.steamusercontent.com/ugc/13414369245972091634/3157DAED56BC5533623E7086573A5D12C8533591/" width="44"> | 8 % per ranged kill within 12.5 m, 15 % for an Elite or Specialist. Kills by explosions or Chem Toxin do not count. | Local attack reports. |
+| Precision Violence | <img src="https://images.steamusercontent.com/ugc/11508702257964388893/2163C8AC77935522048566D0A43B647A1257C7E9/" width="44"> | 4 % when a melee attack hits, 8 % for a weakspot or critical hit, 12 % for both. When a later hit of the same attack is better than those before it, its full percentage comes on top. | The server's reports of your melee hits; when you host, the hits themselves. |
+| Toxic Renewal | <img src="https://images.steamusercontent.com/ugc/14901249860699970466/591F7F17554E04312F0F36EBC135591EA42114B7/" width="44"> | Once a second, 1 % for each poisoned enemy within 15 m, at most 10 %. | The talent's own timer and count of enemies, which also run on your client. |
+| Burst of Energy | <img src="https://images.steamusercontent.com/ugc/9469912080284396251/D3C82FCBD54A60FD8C7BEC6D0935C4067942CF51/" width="44"> | 50 % when your Toughness breaks, at most once every 16 s. It fills an empty bar, so it almost never overflows. | The proc activation the server reports to you. |
+| Rampage! | <img src="https://images.steamusercontent.com/ugc/16700277507125172661/6C37042D7B7DDBFDA1A5D899496CE0B4A8F999BF/" width="44"> | Replenishes your maximum Toughness on use; ignores stat buffs. | Your own ability use. |
+| Desperado, Enhanced Desperado | <img src="https://images.steamusercontent.com/ugc/13108363481783651531/F7AA8F74EA3492E18DF378DBF2937C341F77908D/" width="44"> | Replenishes your maximum Toughness on use; ignores stat buffs. | Your own ability use. |
+| Vulture's Mark | <img src="https://images.steamusercontent.com/ugc/10260848890478329332/8662196AD3587DDAAF6158AD20B7B8641838AC3C/" width="44"> | 15 % for each ranged kill of an Elite or Specialist at 3 marks; the kill that brings the third mark counts as well. Allies in Coherency get the same. | Local attack reports and your marks. |
+| Adrenaline Unbound (Adrenaline Frenzy) | <img src="https://images.steamusercontent.com/ugc/11003815256817232353/5FF48D66BF04A58E1FAB242E66B542408C08C973/" width="44"> | 5 % when Adrenaline Frenzy starts and again every second while it lasts (10 s, or 20 s with Stoked Rage). | Frenzy's buff, which the server syncs to you, while it runs. |
+| Chem Fortified (Chemical Dependency) | <img src="https://images.steamusercontent.com/ugc/15783955791075736968/6B5A51109A62977FF16188FB4C3D5F307A18C869/" width="44"> | 50 % for each stimm you use, on yourself or on an ally, and for the first time you enter a Stimm Supply that carries a stimm, yours or a teammate's. | Your own stimm uses. For a Stimm Supply, as a client: the activation of the keystone's buff. |
+| Barrage (Cartel Special) | <img src="https://images.steamusercontent.com/ugc/9597705776597343696/04DA6FC108F6F651FABC39B94F5A4499D7EBAD3B/" width="44"> | 6.25 % per tier (25 % with all four) when you inject your Cartel Special, or when you enter your Stimm Supply with it for the first time. | The buff each tier gives you, which the server syncs to you. |
+| Regain (Cartel Special) | <img src="https://images.steamusercontent.com/ugc/9597705776597343696/04DA6FC108F6F651FABC39B94F5A4499D7EBAD3B/" width="44"> | 5 % per second while your Cartel Special acts on you. | The timer of its buff, which also runs on your client. |
+
+Weapon blessings ignore Toughness-replenish stat buffs. [How weapon blessings are counted](#how-weapon-blessings-are-counted) applies to them as well:
+
+| Blessing | Mechanics |
+| --- | --- |
+| Inspiring Barrage | 1-4 % per step of continuous fire, times the step (at most 5): Braced Autogun, Shredder Autopistol, Dual Autopistols. |
+| Gloryhunter | Per Elite kill: 18-30 % on the Bolt Pistol and Quickdraw Stub Revolver, 17.5-25 % on the Needle Pistol, 10-16 % on the Huntsman's Shotgun. |
+| Born in Blood | 4.5-6 % per ranged kill within 12.5 m: Dual Stub Pistols, Huntsman's Shotgun. |
+
+Refused replenishes work as described for the Zealot. Rampage! and Desperado still restore in fire and gas.
+
+Not counted:
+
+* **Tis but a Scratch**: its 30 % over 3 s after a ranged hit works like coherency regeneration and stops at full Toughness, so nothing overflows. Your Toughness bar shows what it restores.
+* What another Hive Scum gives you while you are at full Toughness: their Vulture's Mark, Barrage and Regain.
+* Mortis Trials rewards that restore Toughness while you are at full Toughness.
+
+## Ogryn replenishment sources
+
+The Ogryn has no Toughness-sharing talent either, so only the mission statistics are tracked, the same way as for the [Zealot](#zealot-replenishment-sources): everything below full is read from your Toughness bar, and what the bar cannot show is reconstructed. All amounts are % of maximum Toughness and scale with Toughness-replenish stat buffs (Feel No Pain, Toughest!, Too Stubborn to Die, Stay Close!) unless noted. Values are taken from the game's own settings, icons from kuli's guide (see [Credits & Sources](#credits--sources)).
+
+| Source | Icon | Mechanics | How the overflow is tracked |
+| --- | --- | --- | --- |
+| Melee Kill | - | 5 % per melee kill, kills by your charge included. Unstoppable adds +15 % to it for each stack of Heavy Hitter, up to +120 %. | Local attack reports. |
+| Smash 'Em! | <img src="https://images.steamusercontent.com/ugc/10576292935446170252/D958F1C213C3FA7889CCD8D560AA840874EE5058/" width="44"> | 15 % when a heavy melee attack hits exactly one enemy, 5 % for a light one. | Your own melee sweeps. |
+| The Best Defence | <img src="https://images.steamusercontent.com/ugc/10069673496686516881/9570365505A80AE62E19904447BC62704F571744/" width="44"> | 15 % when a heavy melee attack hits two or more enemies, 5 % for a light one. Once per attack, not per enemy. | Your own melee sweeps. |
+| Steady Grip | <img src="https://images.steamusercontent.com/ugc/16094810218274448496/9B9035B0E1861A6AB8131B56D86630E1ABBB28D7/" width="44"> | 12.5 %/s while you brace or shoot, and for 0.5 s after the last shot. | Your own bracing and shooting state, as an even rate. |
+| Stomping Boots (Bull Rush, Indomitable) | <img src="https://images.steamusercontent.com/ugc/15255301855440688137/0ABEFC792D568C9A73D5A019B9423D90D7DF53F9/" width="44"> | 10 % for each enemy the charge runs into. Enemies hit at the very moment it ends restore nothing, such as the Monstrosity that stops it. | Your own hits during the charge. |
+| No Pain! (Loyal Protector) | <img src="https://images.steamusercontent.com/ugc/47957354626403652/2A96B58960482FBF067FBE81408A7E28E196660C/" width="44"> | 10 % for each of the three shouts, even if it hits nobody. Every enemy a shout hits also adds 0.5 %/s, at most 10 %/s, until 3.25 s after the last shout that hit an enemy. | The shouts, which the server and your own client report. The regeneration: the talent's own client-side replenish request. |
+| Bullet Bravado (Point-Blank Barrage) | <img src="https://images.steamusercontent.com/ugc/15579657214813313245/872E71E81A5C98B84937B26C50C92F0BA7796B91/" width="44"> | 2.5 % per shot and 15 % per reload while Point-Blank Barrage is active, including the reload that starts it. | Your own shots and reloads. |
+| Pained Outburst (Feel No Pain) | <img src="https://images.steamusercontent.com/ugc/2315475112747162397/978841200DA5AF981B04BEC70AEBB60EC0755CE8/" width="44"> | 50 % when you lose a stack of Feel No Pain and 4 or fewer are shown (the talent text says 5, but the game counts a hidden one), at most once every 30 s. Going down restores nothing. | The buff it starts, which the server syncs to you. |
+
+Weapon blessings ignore Toughness-replenish stat buffs, except Momentum. [How weapon blessings are counted](#how-weapon-blessings-are-counted) applies to them as well:
+
+| Blessing | Mechanics |
+| --- | --- |
+| Inspiring Barrage | 1-4 % per step of continuous fire, times the step (at most 5): Heavy Stubber, Twin-Linked Heavy Stubber, Ripper Gun, Kickback, Thugshot. On the Kickback and the Thugshot every shot in a row is a step. |
+| Gloryhunter | Per Elite kill: 20-35 % on the Grenadier Gauntlet and Rumbler, 10-16 % on the Heavy Stubber. |
+| Reassuringly Accurate | 24-36 % per critical hit kill: Grenadier Gauntlet. |
+| Born in Blood | 4.5-6 % per ranged kill within 12.5 m: Ripper Gun. |
+| Momentum | 12-15 % when an attack hits 3 or more enemies: Bully Club, Cleaver. |
+| Confident Strike | 5-8 % per chained hit, from the second one on: Latrine Shovel, Bully Club, Cleaver, Delver's Pickaxe, Power Maul, Battle Maul & Slab Shield. |
+| Slow and Steady | 5-8 % for each step a heavy attack was charged (at most 3), on the first enemy it hits: Cruncher, Delver's Pickaxe. |
+
+The client-side replenish request and refused replenishes work as described for the Zealot. Stomping Boots, No Pain! and Bullet Bravado still restore in fire and gas.
+
+Not counted:
+
+* **Lynchpin** and the Bully Club's blessing **No Guts, No Glory**: they speed up coherency regeneration, which stops at full Toughness, so nothing overflows. Your Toughness bar shows what they restore.
+* Mortis Trials rewards that restore Toughness while you are at full Toughness.
 
 ## Settings
 
@@ -431,6 +538,7 @@ Power Overflow, Born Leader and Shared Boon are processed by the server, and mul
 * Effects that restore Toughness directly to allies (what Voltaic Restoration and Invigorating Overload give your allies, Data Sensor Protocol when an ally is hit, the Medicae Servo-Skull) are not Power Overflow input and are deliberately excluded.
 * None of the three sharing talents checks who restored your Toughness, so what a teammate restores to you while you are at full Toughness is shared as well: a Sister Novitiate's Strength in Congregation or a Veteran's Target Down!, for example. Only what a teammate's own sharing talent gives you is not passed on. The mod does not count these restores yet ([issue 26](https://github.com/LucLeto/darktide-mods-overflow-meter/issues/26)), so `Shared` is too low with such teammates: for Power Overflow by roughly a tenth with Strength in Congregation (estimated from one mission).
 * Kill- and hit-based pulses are inferred from local attack reports and can differ slightly from the server's proc order (for example an explosion hit that kills its target).
+* In online missions, what your swings and charges hit is taken from your own game. If the server sees a hit differently, one restore can be counted too much or too little. This applies to Confident Strike, Slow and Steady, Syphon, Smash 'Em!, The Best Defence and Stomping Boots.
 * An Elite that bleeds or burns to death counts for Gloryhunter when the weapon in your hand can cause that bleeding or burning itself, even if something else of yours caused it.
 * *(Born Leader)* The continuous regeneration counted while at full Toughness is modelled from talent selection and timers rather than read from the server's buffs, so its active windows are approximations. Catch a Breath's cooldown restarts with every melee attack on you, blocked ones included, but your client hears of it a moment after the server.
 * *(Born Leader)* Field Improvisation's 1 %/s near a deployed Medi-Pack is not counted while at full Toughness in online missions, because the server tells your client nothing about it; in solo play it is counted. Duty and Honour's +75 bonus Toughness is excluded by design because it raises maximum Toughness rather than replenishing it.
@@ -438,9 +546,13 @@ Power Overflow, Born Leader and Shared Boon are processed by the server, and mul
 * *(Born Leader)* In online missions On Your Toes can miss a restore when an enemy bleeds or burns to death, or dies in an explosion, just before you put your weapon away: the server's report arrives after the swap and does not say which weapon you held.
 * Replenishment the server refuses (while dead or knocked down, or standing in the fire or gas of some enemies) is not counted, for any class. Your client learns about such a state a moment after the server, so a restore right at its start or end can be judged wrongly.
 * *(Skitarii)* In online missions your client sees when Data Sensor Protocol triggers, but not for whom. The meter counts it for you when your health drops at about the same time. If an ally triggers it and you lose health at nearly the same moment, 25 % too much is counted. If your damage is healed again at once, the restore is missed. When you host (solo play, the Psykhanium) it is exact.
+* *(Skitarii)* When one kill sets off several talents and fills your last missing Toughness, the game's order decides which of the restores are shared; the mod uses a fixed order, so `Shared` can be off by one restore either way, which averages out.
 * *(Sister Novitiate)* Attack reports reach your client a moment after the hit, so with fast weapons Restored by Violence can assign a hit to the next attack. When one swing kills several enemies just as the keystone reaches 8 stacks, Catechism of Repulsion can count one or two kills too many. The restores of Strength in Congregation and Sanctified Restoration, one a second in the game, are counted as an even rate. The at-full gaps listed under [Sister Novitiate replenishment sources](#sister-novitiate-shared-boon-replenishment-sources) are not counted.
 * *(Zealot)* Each pulse of Chorus of Spiritual Fortitude raises your maximum Toughness, and your client sees that a moment late, so `Overflowed` can be about 1 to 3 % too low during a Chorus, and more with a high ping. Got Your Back uses the enemy's last known target: an enemy that changes its target in the moment it dies can be judged wrongly, and a kill that is reported after the enemy is already gone is left out. The Voice of Terra is counted as an even rate.
 * *(Psyker)* Attack reports carry neither the damage type nor which enemy an attack hit first, so Soulstealer's warp kills are recognised from the damage profile, and Warp Expenditure's per-hit restore from the damage profile and the time between melee hits. A Peril correction from the server counts as a Peril change, so it can add a little to Quietude. Three small errors are possible only when you do not host: when the enemy your Brain Rupture is locked on dies just before the charge reaches 50 %, Soulstealer's restore can be counted although the server did not give it; and when a kill gives an Empowered Psionics charge at the very moment a Smite cast ends, one Psychic Leeching restore can be missed; and a Brain Rupture on an enemy that a teammate has just killed can count one Psychic Leeching restore too early.
+* *(Arbitrator)* In online missions your client is not told whether a hit staggered, so what Force of Will adds to `Overflowed` is an estimate. It is usually too low against Ogryns and Monstrosities, which need several hits, and can be too high against an enemy in the middle of an attack that cannot be interrupted. With Concussive, melee weakspot hits are always recognised. When you host it is exact. If you and another Arbitrator both have Canine Morale, theirs can be counted as yours. When two Nuncio-Aquilas of the same version overlap, the game credits both to the Arbitrator whose drone came first, and so does the mod.
+* *(Hive Scum)* In online missions your client is not told whether you enter a Stimm Supply for the first time. One you enter within 20 s of another (5 s with Fast Acting Stimms) is taken for the same one, so its Barrage is not counted. When Burst of Energy triggers, `Replenished` can be slightly too low, because the break and the restore can reach your client together.
+* *(Ogryn)* Steady Grip is counted as an even rate. In online missions, a kill with a grenade of the Rumbler or Grenadier Gauntlet right around a weapon swap can be judged wrongly: Gloryhunter and Reassuringly Accurate restore only while the gun is in your hand, and the server's report arrives after the swap.
 
 ### Mission summary
 
@@ -448,11 +560,11 @@ The summary inherits all of the above, plus:
 
 * **`Replenished` follows the Toughness bar frame by frame.** A gain that incoming damage cancels within the same frame is netted out: in solo play that made `Replenished` 2 to 3 % too low. A frame in which maximum Toughness falls (such as when Duty and Honour's bonus Toughness ends) is skipped.
 * **Tracking goes on while the meter is hidden.** The game stops updating HUD elements while a menu, the tactical overlay or a wheel is open, but Toughness keeps regenerating and the talents keep sharing, so the mod keeps tracking from its own per-frame update and the meter shows the new values when it reappears.
-* **`Overflowed` needs the missing Toughness from just before each restore, which the bar rarely shows.** One kill can trigger several restores, and your bar may show some of them already, or none yet. The mod follows the bar every frame and keeps count of what the restores it knows have filled and the bar does not show yet, so together they are measured against what was really missing. A large restore from someone else within a tenth of a second before one of yours can be mistaken for yours, and damage taken in the same frame as a restore makes the ones right after it look slightly too large. The same count decides what Power Overflow shares, because the game shares only a restore that filled nothing. A hit right after such a restore cancels the sharing in the game, which the mod does not see; that makes `Shared` about 1 % too high.
+* **`Overflowed` needs the missing Toughness from just before each restore, which the bar rarely shows.** One kill can trigger several restores, and your bar may show some of them already, or none yet. The mod follows the bar every frame and keeps count of what the restores it knows have filled and the bar does not show yet, so together they are measured against what was really missing. A large restore from someone else within a tenth of a second before one of yours can be mistaken for yours, and damage taken in the same frame as a restore makes the ones right after it look slightly too large; while you keep getting hit in an online mission, that can make `Overflowed` a few percent too high. The same count decides what Power Overflow shares, because the game shares only a restore that filled nothing. A hit right after such a restore cancels the sharing in the game, which the mod does not see; that makes `Shared` about 1 % too high.
 * *(Power Overflow)* Toughness wasted while **below** full counts as `Overflowed` but never as `Shared`: the talent only procs when the replenishment restored nothing at all, so a partial clamp is wasted without being shared. Expect what each ally gets to be well under 25 % of `Generated`. With the default `Rate display` (total offered) `Shared` adds up all allies, so it can be up to three times as much.
 * `Shared` is what the talent *offers*. The server does not tell clients how much each ally actually received, and per-ally delivery is out of scope. In online missions it also includes what is offered to an ally who stands in fire and gets nothing, because your client is not told about that.
-* **Only your own totals are computed.** A teammate's values come only from their own Overflow Meter, through the shared summary; nothing is inferred for players without the mod, and Ogryns, Arbites and Hive Scum are not tracked yet.
-* **`Generated` is meant to be your own build's generation, but teammates' support leaks into it below full.** `Replenished` is read from your Toughness bar, which cannot tell where Toughness came from. So while you are missing Toughness, it also includes what teammates give you: coherency regeneration, an Arbites' drone, a Psyker's dome. At full Toughness such ally support is deliberately not counted as `Overflowed`. *(Born Leader, Shared Boon)* What a teammate's own sharing talent gives you below full also counts as `Shared`, although the game does not pass it on again.
+* **Only your own totals are computed.** A teammate's values come only from their own Overflow Meter, through the shared summary; nothing is inferred for players without the mod.
+* **`Generated` is meant to be your own build's generation, but teammates' support leaks into it below full.** `Replenished` is read from your Toughness bar, which cannot tell where Toughness came from. So while you are missing Toughness, it also includes what teammates give you: coherency regeneration, an Arbitrator's Nuncio-Aquila, a Psyker's dome, a Hive Scum's Vulture's Mark or Stimm Supply. At full Toughness such ally support is deliberately not counted as `Overflowed`. *(Born Leader, Shared Boon)* What a teammate's own sharing talent gives you below full also counts as `Shared`, although the game does not pass it on again.
 * **The panel itself is in-mission only.** The game destroys the whole HUD (and `Managers.state`) during mission teardown, before the end-of-round screen opens, so no HUD element can render there. The chat line, the rows in the game's Session Stats panel and the scoreboard rows are the supported ways to see the totals on that screen.
 * The chat line depends on DMF's own `echo` output mode. If you have set DMF to route echoes to the log only, the message will not appear in chat.
 * **A teammate's shared column is their estimate, not a measurement.** It carries every limitation above, produced independently on their machine. It is there for attribution and comparison, not precision.
@@ -465,5 +577,8 @@ Talent, ability, keystone, and blessing data and icons are taken from the excell
 
 * [\[1.13.x\] Skitarius Talents & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3674757853)
 * [\[1.13.x\] Veteran Talents & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3094038976)
+* [\[1.14.x\] Arbitrator Talents & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3472722314)
+* [\[1.14.x\] Hive Scum Talents & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3586590987)
+* [\[1.14.x\] Ogryn Talents & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3094034467)
 * [\[1.13.x\] Melee Weapon Blessings & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3286161222)
 * [\[1.13.x\] Ranged Weapon Blessings & Mechanics](https://steamcommunity.com/sharedfiles/filedetails/?id=3293278399)

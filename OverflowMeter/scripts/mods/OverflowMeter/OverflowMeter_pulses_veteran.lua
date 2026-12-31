@@ -703,7 +703,9 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
+    local fraction, is_late = Blessings.on_event(buff_extension, event, params, Pulses.inventory_component)
+
+    _add_pulse(fraction, false, SOURCE_BLESSING, not is_late)
 end
 
 --- Records a replenish the game asked for on the Veteran's unit: only Field Improvisation's.

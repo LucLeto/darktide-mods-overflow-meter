@@ -637,7 +637,9 @@ Pulses.on_proc_event = function(buff_extension, event, params)
             _add_pulse(Sources.voltaic_restoration_fraction, true, false, SOURCE_VOLTAIC_RESTORATION, true)
         end
     else
-        _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, false, SOURCE_BLESSING, true)
+        local fraction, is_late = Blessings.on_event(buff_extension, event, params, Pulses.inventory_component)
+
+        _add_pulse(fraction, false, false, SOURCE_BLESSING, not is_late)
     end
 end
 

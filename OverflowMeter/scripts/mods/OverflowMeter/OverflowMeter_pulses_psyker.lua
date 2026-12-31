@@ -680,7 +680,9 @@ Pulses.on_proc_event = function(buff_extension, event, params)
                 _on_blitz_event(event, params)
             end
 
-            _add_pulse(Blessings.on_event(buff_extension, event, params, Pulses.inventory_component), false, SOURCE_BLESSING, true)
+            local fraction, is_late = Blessings.on_event(buff_extension, event, params, Pulses.inventory_component)
+
+            _add_pulse(fraction, false, SOURCE_BLESSING, not is_late)
         end
 
         return
