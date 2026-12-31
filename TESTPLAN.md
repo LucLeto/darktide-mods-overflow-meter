@@ -4,6 +4,10 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
+**New on 2026-12-31, offline only so far:** the Arbitrator, the Hive Scum and the Ogryn (steps 4b to 4d), and for every class:
+- melee blessings count the enemies of a swing themselves, because a server correction resets the game's count on a client
+- Inspiring Barrage on the Kickback and the Thugshot, grenade launchers put away before the kill, Slow and Steady counted at the hit (also the Sister Novitiate's)
+
 **Fixed on 2026-12-31.** They only change `Shared`, `Efficiency` and the meter, not the other totals. The first is confirmed in the Psykanium (step 1); the other two are tested offline only, because they need allies:
 - Skitarius: a restore counts as shared only when it filled nothing, as the game decides it. Before, the bar was read at the event
 - all three sharing talents: allies who are knocked down or dead no longer count
@@ -129,6 +133,39 @@ The original step:
 - Real solo mission with Revitalising Aura. The Meat Grinder keeps dead bodies a moment longer than missions do, so only a mission shows whether these kills are counted correctly.
 - One mission as a client with Revitalising Aura, Sanctified Restoration or Catechism of Repulsion: the `[OFM] client source=…` lines show whether each source was counted at all, the `headroom` lines how the overflow was worked out.
 
+## 4b. Arbitrator: everything is new
+
+**Status: open.** No live meter, mission statistics only.
+
+- Runner first: `single` and `multi`, with a melee weapon in hand.
+- Psykanium, build A: Castigator's Stance, Terminus Warrant with Terminal Decree, Forceful with Will of the Lex, Target Neutralised, Force of Will, Up Close, Walk It Off.
+  - Fight for more than a minute each with a maul and with the chainsword. The `[OFM] Force of Will:` line compares the online estimate with the exact result. The saw ticks of a stuck chainsword restore nothing.
+- Psykanium, build B: Nuncio-Aquila, Execution Order, Man and Cyber-Mastiff, Canine Morale, Shield Plates with a shield (block, and Perfect Blocks more than a second apart).
+- Break the Line with Commendation from Condemnation into a group with Elites, once into a Monstrosity.
+- Online: the events for Execution Order and Target Neutralised, the Perfect Block sound and the stacks at Terminal Decree must arrive. Nobody has seen them on a client yet.
+
+## 4c. Hive Scum: everything is new
+
+**Status: open.** No live meter, mission statistics only.
+
+- Runner first: `single` and `multi`.
+- Psykanium, build A: Voice of Tertium, Precision Violence, Toxic Renewal, Vulture's Mark, Rampage! or Desperado.
+  - Two quick ranged Elite kills at 1 mark and at 2 marks. Only a kill that makes or finds 3 marks restores.
+- Psykanium, build B: Adrenaline Unbound, Chem Fortified, the Cartel Special with Barrage and Regain, Stimm Supply, Burst of Energy.
+  - One Adrenaline Frenzy that is not renewed should give 11 restores, one Cartel Special with Regain 14.
+- Online: Stimm Supply placed with the Cartel Special ready and once while it recharges, leaving and entering it again.
+
+## 4d. Ogryn: everything is new
+
+**Status: open.** No live meter, mission statistics only.
+
+- Runner first: `single` and `multi`.
+- Psykanium, build A: Smash 'Em!, The Best Defence, Loyal Protector with No Pain!, Feel No Pain with Pained Outburst, Bull Rush or Indomitable with Stomping Boots.
+  - Light and heavy attacks on one enemy and on several. Loyal Protector with and without enemies near. Charge into a horde and into a Monstrosity.
+- Psykanium, build B: Point-Blank Barrage with Bullet Bravado and Steady Grip, once with a gun that reloads after every shot. A thrown grenade counts as no shot.
+- Weapons: the Delver's Pickaxe with Slow and Steady and Confident Strike, the Kickback with Inspiring Barrage, the Rumbler with Gloryhunter.
+- Online: the two repeated shouts of Loyal Protector.
+
 ## 5. Blessing sweep
 
 **Status: Confident Strike verified on the Arc Maul (Skitarius); the rest is open.**
@@ -152,7 +189,7 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 ## 6. Multiplayer, ideally with a modded teammate
 
-**Status: done for the Sister Novitiate (2026-12-30) and the Skitarius (2026-12-31); Zealot, Psyker and the rest are open.**
+**Status: done for the Sister Novitiate (2026-12-30) and the Skitarius (2026-12-31); Zealot, Psyker, the three new classes and the rest are open.**
 
 - Skitarius, Havoc 40, 36 minutes as a client: no script errors, and all six sources of the build were counted.
   - A recount from another mod's record of the same hit reports gave 362 melee kills, 293 weakspot kills and 206 Elites and Specialists. The meter counted 358, 290 and 205. It leaves a kill out when the game refuses the restore, but the log does not show those moments. At most 68 Toughness (0.2 %) are missing.
@@ -160,6 +197,7 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
   - `Shared` was about 9 to 14 % too low (estimate), because the Sister Novitiate's Strength in Congregation is shared again and the mod does not count that yet (#26).
 - Restart the game before an online mission when test scripts were loaded. They did nothing in this mission, but it is the safe way.
 - One mission each as Psyker and Zealot as a client. This shows whether Quietude's Peril reports and the elite and Essence Harvest buffs reach a client. Look for the `[OFM] replenish` and `headroom` lines.
+- One mission as a client with one of the three new classes comes first: the `[OFM] predicted:` lines compare how long restores from the own swings wait with how long the server's answer took. They should be within about 40 ms of each other.
 - One mission as a client with Gloryhunter, Reassuringly Accurate or Syphon. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
 - As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
 - Sharing:
@@ -173,7 +211,9 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 1. Fix whatever steps 1–6 turn up. Known candidates:
    - Data Sensor Protocol's overflow may be too high online, because the triggering hit's Toughness damage is not seen. When hosting it was exact (step 1)
-   - Skitarius: `Shared` assumes a fixed order of one kill's restores (step 1). Decide whether to follow the game's order, which can be read from the list of active buffs
+   - Skitarius: `Shared` assumes a fixed order of one kill's restores (step 1). Checked on 2026-12-31: it stays, and the README names it. The error goes both ways, and following the game's order would lower the total error only from about 3.5 % to 3.0 % of the single restores
+   - Older classes online: restores from the own swings and shots (Confident Strike, Slow and Steady, Inspiring Barrage) are counted before the server's answer, about 3 to 16 % too much overflow for these blessings in simulations. The new classes wait (`OverflowMeter_predicted.lua`)
+   - Sister Novitiate: Invigorating Lashes is counted hit by hit, the game restores once when the whip action ends
 2. Remove the temporary debug code.
 3. Run the final regression.
 4. Open the PRs for #15 and #21.
