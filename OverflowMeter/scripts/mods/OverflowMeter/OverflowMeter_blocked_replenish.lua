@@ -65,7 +65,7 @@ local COMBAT_ABILITY_REASONS = {
 
 local Blocked = {}
 
---- Returns whether the game would refuse a replenish for the local player right now.
+--- Returns whether the game would refuse a replenish for a player, the local one or an ally, right now.
 -- ?tab: character_state_component the player's `character_state` component
 -- ?tab: assisted_state_input_component the player's `assisted_state_input` component
 -- ?tab: buff_extension the player's buff extension

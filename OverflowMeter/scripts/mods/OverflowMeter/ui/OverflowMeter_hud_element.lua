@@ -33,6 +33,7 @@ local Estimator = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/Overfl
 local Geometry = mod:io_dofile("OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter_gauge_geometry")
 local Stats = mod._stats
 local Headroom = mod._headroom
+local Blocked = mod._blocked_replenish
 local Snapshot = mod._snapshot
 
 local Color = Color
@@ -842,7 +843,21 @@ end
 -- Sampling
 -- ----------------------------------------------------------------------------
 
---- Counts the living allies in Coherency and those of them missing Toughness.
+--- Returns whether the game would give an ally the Toughness a sharing talent offers.
+-- A knocked-down ally stays in Coherency, and so does a dead one for a moment, but both get nothing, except
+-- while an ability such as Voice of Command revives them. An ally in fire or gas that prevents replenishing
+-- gets nothing either. Only the host knows of such a revive or such fire: a client is not told its allies'
+-- buffs, and reads `force_assist` as nil.
+-- param: ally_unit unit of the ally
+-- treturn: bool
+local function _can_receive(ally_unit)
+    local unit_data_extension = ScriptUnit.has_extension(ally_unit, "unit_data_system")
+    local can_read = unit_data_extension and unit_data_extension.read_component
+
+    return not Blocked.is_blocked(can_read and unit_data_extension:read_component("character_state"), can_read and unit_data_extension:read_component("assisted_state_input"), ScriptUnit.has_extension(ally_unit, "buff_system"))
+end
+
+--- Counts the allies in Coherency who can receive Toughness, and those of them missing some.
 -- treturn: int allies
 -- treturn: int allies missing Toughness
 HudElementOverflowMeter._count_allies = function (self)
@@ -861,7 +876,7 @@ HudElementOverflowMeter._count_allies = function (self)
                 if coherency_unit ~= player_unit and alive_units[coherency_unit] then
                     local ally_toughness_extension = ScriptUnit.has_extension(coherency_unit, "toughness_system")
 
-                    if ally_toughness_extension then
+                    if ally_toughness_extension and _can_receive(coherency_unit) then
                         allies = allies + 1
 
                         if ally_toughness_extension:toughness_damage() > MISSING_TOUGHNESS_EPSILON then
@@ -1020,7 +1035,7 @@ HudElementOverflowMeter._sample = function (self)
     if sharing then
         self:_update_burst_flash(pending_burst_fraction * max_toughness * sources.share_fraction, allies, ally_multiplier)
 
-        local nominal_ceiling = sources.available_max_fraction(ctx) * max_toughness * sources.share_fraction * ally_multiplier
+        local nominal_ceiling = sources.available_max_fraction(ctx) * max_toughness * replenish_multiplier * sources.share_fraction * ally_multiplier
 
         self._estimator:sample(is_full, total_rate > 0, share_per_ally_per_second * ally_multiplier, pulse_offered_per_second, nominal_ceiling, allies, allies_missing)
     end

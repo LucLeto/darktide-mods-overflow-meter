@@ -103,12 +103,14 @@ step(1)
 toughness.damage = 3
 check("bar behind the sample: current read", near(counted(function () kill() end), 2))
 
--- Whether a restore landed at full still comes from the bar at the event (Power Overflow).
+-- The bar is full at the event, but the kill filled the last 4 itself, so Power Overflow does not share it.
 toughness.damage = 4
 step(1)
 toughness.damage = 0
 kill()
-check("a shown kill at full is still shared", near(Pulses.pending_fraction, 0.05), Pulses.pending_fraction)
+check("a shown kill that filled the bar is not shared", near(Pulses.pending_fraction, 0), Pulses.pending_fraction)
+kill()
+check("the next one at full is", near(Pulses.pending_fraction, 0.05), Pulses.pending_fraction)
 step(1)
 toughness.damage = 0
 step(1)
