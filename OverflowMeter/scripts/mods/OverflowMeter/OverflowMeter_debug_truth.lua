@@ -15,10 +15,16 @@
 -- game restores without a reason (`<nil>`) are labelled by the mod and summed onto `<nil>`
 -- (`MOD_TAG_REASONS`), as are labels the mod splits off a reason. Every tracked archetype's
 -- modules label their sources. Most Skitarii talents restore under the one reason
--- `cryptic_talent` and all of the Sister Novitiate's under `dauntless_talent`, and Veteran talents
--- share `talent_toughness_1` and `talent_toughness_3`, so the
--- game's side splits those reasons by the buff template that restored, found on the call stack
--- (`SPLIT_REASONS`).
+-- `cryptic_talent` and all of the Sister Novitiate's under `dauntless_talent`, Veteran talents
+-- share `talent_toughness_1` and `talent_toughness_3`, two Ogryn talents `talent_toughness_2` and two of
+-- the Hive Scum's stimm talents `broker_syringe`, so the game's side splits those reasons by the buff
+-- template that restored, found on the call stack (`SPLIT_REASONS`).
+--
+-- Most talents of the Arbitrator and the Hive Scum and one of the Ogryn restore without any reason. Their
+-- source modules list those buff templates (`nil_reason_templates`), and the game's side splits these
+-- restores off `<nil>` as `<nil>:template`; the blessings stay under `<nil>`. When such a restore, or one of a
+-- stimm, comes from another player's buff, it is ally support. The same place on the stack tells whose
+-- Nuncio-Aquila restored (`OWN_DRONE_REASON`).
 --
 -- It also sums, for every restore the server applied before the mod saw it (kills, procs, the lunge),
 -- the overflow the plain bar would have given next to the one counted (`record_headroom`). That part
@@ -37,9 +43,11 @@
 -- Loaded by `OverflowMeter.lua` while `DEBUG_TRUTH` is on and stored as `mod._debug_truth`.
 -- Remove before release, together with its load line, its three calls there, the `record_sample`
 -- calls in the HUD element, the `record_mod` and `record_headroom` calls in the pulse modules and the
--- HUD element, the source labels and `continuous_parts` in `OverflowMeter_pulses_dauntless.lua`, the
--- source labels passed in `OverflowMeter_pulses.lua` and `OverflowMeter_pulses_veteran.lua` (with the
--- latter's `continuous_parts`), and the warp profile line in `OverflowMeter_sources_psyker.lua`.
+-- HUD element, the source labels and `continuous_parts` in the pulse modules of the Sister Novitiate, the
+-- Arbitrator, the Hive Scum and the Ogryn, the source labels passed in `OverflowMeter_pulses.lua` and
+-- `OverflowMeter_pulses_veteran.lua` (with the latter's `continuous_parts`), `nil_reason_templates` in the
+-- source modules, the `source` and the measured wait in `OverflowMeter_predicted.lua`, and the warp profile line
+-- in `OverflowMeter_sources_psyker.lua`.
 -- module: OverflowMeter_debug_truth
 -- alias: Truth
 -- author: LucLeto
@@ -47,6 +55,7 @@ local mod = get_mod("OverflowMeter")
 local Stats = mod._stats
 
 local Managers = Managers
+local ScriptUnit = ScriptUnit
 local debug_getinfo = debug and debug.getinfo
 local debug_getlocal = debug and debug.getlocal
 local math_floor = math.floor
@@ -62,8 +71,16 @@ local type = type
 --- Seconds between the running total lines.
 local INTERVAL = 60
 
+--- The key of the restores without a reason, the part before the template of those that are split, and the
+-- key of those that another player's buff gave.
+local NO_REASON = "<nil>"
+local NO_REASON_PREFIX = NO_REASON .. ":"
+local ALLY_NO_REASON = NO_REASON_PREFIX .. "ally_support"
+
 --- Replenish reasons of support teammates give you, kept out of Overflowed like the mod does.
 local ALLY_REASONS = {
+    [ALLY_NO_REASON] = true,
+    broker_syringe_ally = true,
     shared = true,
     adamant_buff_drone = true,
     psyker_sphere = true,
@@ -101,6 +118,12 @@ local SPLIT_REASONS = {
     },
     dauntless = {
         dauntless_talent = true
+    },
+    broker = {
+        broker_syringe = true
+    },
+    ogryn = {
+        talent_toughness_2 = true
     }
 }
 
@@ -124,7 +147,7 @@ local ADAPTER_LABELS = {
 }
 
 --- How far up the call stack the restoring buff function is searched for.
-local MAX_STACK_DEPTH = 16
+local MAX_STACK_DEPTH = 18
 
 --- Longest gap between two calls of one reason that still counts as one running source, in
 -- seconds; longer gaps are a new start and cover no time.
@@ -148,6 +171,18 @@ local BUCKET_5 = 0.05
 -- inside the local Psyker's own dome are summed under (not ally support).
 local DOME_REASON = "psyker_sphere"
 local OWN_DOME_REASON = "psyker_sphere_own"
+
+--- The same for the Nuncio-Aquila and for Canine Morale. The drone's buff knows its owner. Canine Morale's does
+-- not, so it counts as the Arbitrator's own when they have the talent, which gives them the buff named here.
+local DRONE_REASON = "adamant_buff_drone"
+local OWN_DRONE_REASON = "adamant_buff_drone_own"
+local CANINE_MORALE_REASON = "pinning_dog_kills_buff_allies"
+local OWN_CANINE_MORALE_REASON = "pinning_dog_kills_buff_allies_own"
+local CANINE_MORALE_TALENT_BUFF_NAME = "adamant_pinning_dog_kills_buff_allies"
+
+--- The reason of a Cartel Special's restores, and the key of those from another player's stimm.
+local STIMM_REASON = "broker_syringe"
+local ALLY_STIMM_REASON = "broker_syringe_ally"
 
 local Truth = {}
 
@@ -210,19 +245,18 @@ local function _local_unit()
     return player and player.player_unit
 end
 
---- Returns the reasons to split for the local player's archetype, if any.
--- treturn: ?tab set of reasons
-local function _split_reasons()
+--- Returns the local player's archetype name, if any.
+-- treturn: ?string
+local function _local_archetype()
     local player = _local_player()
-    local archetype = player and player.archetype_name and player:archetype_name()
 
-    return archetype and SPLIT_REASONS[archetype]
+    return player and player.archetype_name and player:archetype_name()
 end
 
---- Returns the name of the buff template whose function asked for the restore, from the call
--- stack: the nearest buff file frame with a `template_context` among its first parameters.
--- treturn: ?string template name, nil when no buff restored or the debug library is missing
-local function _restoring_template()
+--- Returns the context of the buff whose function asked for the restore, from the call stack: the nearest
+-- buff file frame with a `template_context` among its first parameters.
+-- treturn: ?tab template context, nil when no buff restored or the debug library is missing
+local function _restoring_context()
     if not debug_getinfo or not debug_getlocal then
         return nil
     end
@@ -245,15 +279,91 @@ local function _restoring_template()
                 end
 
                 if name == "template_context" and type(value) == "table" then
-                    local template = value.template
-
-                    return type(template) == "table" and template.name or nil
+                    return value
                 end
             end
         end
     end
 
     return nil
+end
+
+--- Returns the name of the template a buff context belongs to.
+-- ?tab: context template context
+-- treturn: ?string
+local function _template_name(context)
+    local template = context and context.template
+
+    return type(template) == "table" and template.name or nil
+end
+
+--- Returns the key of a restore the game gave without a reason.
+-- param: unit local player unit
+-- treturn: string
+local function _key_without_reason(unit)
+    local archetype = _local_archetype()
+    local sources = archetype and mod._sources_by_archetype and mod._sources_by_archetype[archetype]
+    local templates = sources and sources.nil_reason_templates
+
+    if not templates then
+        return NO_REASON
+    end
+
+    local context = _restoring_context()
+
+    if context and context.unit and context.unit ~= unit then
+        return ALLY_NO_REASON
+    end
+
+    local template_name = _template_name(context)
+
+    return template_name and templates[template_name] and NO_REASON_PREFIX .. template_name or NO_REASON
+end
+
+--- Returns whether the local player has the talent Canine Morale.
+-- param: unit local player unit
+-- treturn: bool
+local function _has_canine_morale(unit)
+    local buff_extension = ScriptUnit.has_extension(unit, "buff_system")
+
+    return buff_extension ~= nil and buff_extension.has_buff_using_buff_template ~= nil and buff_extension:has_buff_using_buff_template(CANINE_MORALE_TALENT_BUFF_NAME)
+end
+
+--- Returns the key a restore is summed under: its reason, which support from teammates keeps and own restores of
+-- the same kind do not, or its reason with the buff template that restored where several talents share one.
+-- param: unit local player unit
+-- ?string: reason replenish reason
+-- treturn: string
+local function _game_key(unit, reason)
+    if not reason then
+        return _key_without_reason(unit)
+    end
+
+    if reason == DOME_REASON then
+        return mod._pulses_psyker.own_dome_share() > 0 and OWN_DOME_REASON or reason
+    elseif reason == DRONE_REASON then
+        local context = _restoring_context()
+
+        return context and context.owner_player ~= nil and context.owner_player == _local_player() and OWN_DRONE_REASON or reason
+    elseif reason == CANINE_MORALE_REASON then
+        return _has_canine_morale(unit) and OWN_CANINE_MORALE_REASON or reason
+    elseif reason == STIMM_REASON then
+        local context = _restoring_context()
+
+        if context and context.owner_unit and context.owner_unit ~= unit then
+            return ALLY_STIMM_REASON
+        end
+    end
+
+    local split_reasons = SPLIT_REASONS[_local_archetype()]
+
+    if not split_reasons or not split_reasons[reason] then
+        return reason
+    end
+
+    local template_name = _template_name(_restoring_context())
+
+    return reason .. ":" .. (template_name and (TEMPLATE_GROUPS[template_name] or template_name) or "?")
 end
 
 --- Returns the current gameplay time, or nil before the gameplay timer exists.
@@ -317,17 +427,7 @@ mod:hook_safe("PlayerUnitToughnessExtension", "_handle_procs", function (self, a
 
     _check_outlier(self, amount, recovered_amount, reason)
 
-    local key = reason or "<nil>"
-    local split_reasons = reason and _split_reasons()
-
-    if split_reasons and split_reasons[reason] then
-        local template_name = _restoring_template()
-
-        key = reason .. ":" .. (template_name and (TEMPLATE_GROUPS[template_name] or template_name) or "?")
-    elseif reason == DOME_REASON and mod._pulses_psyker.own_dome_share() > 0 then
-        key = OWN_DOME_REASON
-    end
-
+    local key = _game_key(self._unit, reason)
     local entry = reasons[key]
 
     if not entry then

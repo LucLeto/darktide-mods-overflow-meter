@@ -3,8 +3,10 @@
 -- chained hit on: a sweep that hit something and was not the first attack of a combo raises a
 -- chain counter, any other sweep resets it to 1, and the restore needs the counter above 1. So
 -- counting activations gives too much when hosting, and a client never hears of them. The
--- sweep-finish event is queued on the client too (`ActionSweep._handle_exit_procs`), so the pulse modules pass it here
--- and record the restore only when the game's counter would allow one.
+-- sweep-finish event is queued on the client too (`ActionSweep._handle_exit_procs`), so
+-- `OverflowMeter_blessings.lua` passes it here, and a restore counts only when the game's counter would
+-- allow one. Whether the sweep hit something comes from `OverflowMeter_sweeps.lua`, because a correction by
+-- the server can make a client's sweep forget its hits.
 --
 -- The blessing only procs while its weapon is wielded, and its restore is a fixed percentage of
 -- maximum Toughness that ignores stat buffs. One counter is enough: a player carries one melee
@@ -14,12 +16,21 @@
 -- module: OverflowMeter_chained_hits
 -- alias: ChainedHits
 -- author: LucLeto
+local mod = get_mod("OverflowMeter")
+local Sweeps = mod._sweeps
+
 local ChainedHits = {}
 
 --- The chained-hit blessing buffs of every weapon that has one; `OverflowMeter_blessings.lua` ignores
 -- their activations, and the pulse modules count them from the sweeps instead.
 ChainedHits.templates = {
     weapon_trait_bespoke_combatsword_shield_p1_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_club_p1_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_club_p2_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_combatblade_p1_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_pickaxe_2h_p1_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_powermaul_p1_toughness_recovery_on_chained_attacks = true,
+    weapon_trait_bespoke_ogryn_powermaul_slabshield_p1_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_p2_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_p3_toughness_recovery_on_chained_attacks = true,
     weapon_trait_bespoke_powermaul_shield_p1_toughness_recovery_on_chained_attacks = true
@@ -76,7 +87,7 @@ ChainedHits.on_sweep_finish = function (buff_extension, params, inventory_compon
         return nil
     end
 
-    local active = (params.num_hit_units or 0) > 0 and (params.combo_count or 0) > 0
+    local active = (params.combo_count or 0) > 0 and Sweeps.hit_count(params) > 0
 
     if active then
         counter = counter + 1

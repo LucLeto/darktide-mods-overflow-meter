@@ -616,6 +616,8 @@ local function with_blessing(name, template, options)
         local instance = F.buff_instance(PREFIX .. name, template, options)
 
         instance._ctx.item_slot_name = options and options.slot
+        instance._ctx.item = options and options.item
+        player.buff._is_server = options and options.host
         player.buff:add(instance, 3)
     end)
 end
@@ -654,37 +656,104 @@ eq("Inspiring Barrage: steps 1 and 2", counted(function ()
     end
 end), 2 + 4)
 
--- Slow and Steady: the tier's percentage times the wind-up steps (at most 3), once per sweep that hits.
+-- Slow and Steady: the tier's percentage times the wind-up steps (at most 3), on the first hit after them.
 local CHARGE = "maul_2h_p1_toughness_on_hit_based_on_charge_time"
+local MAUL = { name = "maul" }
+
+local function maul_hit(target)
+    event("on_hit", { attack_type = "melee", attacked_unit = target or enemy(), attacking_item = MAUL, target_index = 1, target_number = 1 })
+end
 
 local function swing(steps, hits)
     for _ = 1, steps do
         event("on_windup_trigger")
     end
 
+    event("on_sweep_start")
+
+    for _ = 1, hits do
+        maul_hit()
+    end
+
     event("on_sweep_finish", { num_hit_units = hits, combo_count = 0 })
 end
 
-with_blessing(CHARGE, { toughness_fixed_percentage = 0.05 }, { slot = "slot_primary", override = { toughness_fixed_percentage = 0.08 } })
-P.buff.sb.toughness_replenish_modifier = 2
-eq("Slow and Steady: two steps, three enemies: 16, no stat buffs", counted(function () swing(2, 3) end), 16)
-eq("Slow and Steady: five steps count as three", counted(function () swing(5, 1) end), 24)
-eq("Slow and Steady: no wind-up", counted(function () swing(0, 1) end), 0)
-eq("Slow and Steady: a miss forgets the wind-up", counted(function () swing(2, 0) swing(0, 1) end), 0)
-eq("Slow and Steady: a weapon change forgets it", counted(function ()
-    event("on_windup_trigger")
-    event("on_wield")
-    swing(0, 1)
-end), 0)
-eq("Slow and Steady: its activations count nothing", counted(function () activate(3) end), 0)
-P.components.inventory.wielded_slot = "slot_secondary"
-eq("Slow and Steady: another weapon in hand", counted(function () swing(2, 1) end), 0)
-P.components.inventory.wielded_slot = "slot_primary"
-eq("Slow and Steady: kept through the once-a-second refresh", counted(function ()
-    event("on_windup_trigger")
-    step(5)
-    swing(0, 1)
-end), 8)
+for _, host in ipairs({ false, true }) do
+    local machine = host and "host: " or "client: "
+
+    Managers.state.game_session = { is_server = function () return host end }
+    with_blessing(CHARGE, { toughness_fixed_percentage = 0.05 }, { slot = "slot_primary", item = MAUL, host = host, override = { toughness_fixed_percentage = 0.08 } })
+    P.buff.sb.toughness_replenish_modifier = 2
+    eq(machine .. "Slow and Steady: two steps, three enemies: 16, no stat buffs", counted(function () swing(2, 3) end), 16)
+    eq(machine .. "Slow and Steady: five steps count as three", counted(function () swing(5, 1) end), 24)
+    eq(machine .. "Slow and Steady: no wind-up", counted(function () swing(0, 1) end), 0)
+    eq(machine .. "Slow and Steady: a miss forgets the wind-up", counted(function () swing(2, 0) swing(0, 1) end), 0)
+    eq(machine .. "Slow and Steady: a weapon change forgets it", counted(function ()
+        event("on_windup_trigger")
+        event("on_wield")
+        swing(0, 1)
+    end), 0)
+    eq(machine .. "Slow and Steady: its activations count nothing", counted(function () activate(3) end), 0)
+    P.components.inventory.wielded_slot = "slot_secondary"
+    eq(machine .. "Slow and Steady: another weapon in hand", counted(function () swing(2, 1) end), 0)
+    P.components.inventory.wielded_slot = "slot_primary"
+    eq(machine .. "Slow and Steady: kept through the once-a-second refresh", counted(function ()
+        event("on_windup_trigger")
+        step(5)
+        swing(0, 1)
+    end), 8)
+    eq(machine .. "Slow and Steady: a barrel counts, and nothing is left for the enemy after it", counted(function ()
+        event("on_windup_trigger")
+        event("on_sweep_start")
+        maul_hit(enemy(nil, { breed_type = "prop", tags = {} }))
+        maul_hit()
+        event("on_sweep_finish", { num_hit_units = 1, combo_count = 0 })
+    end), 8)
+
+    -- The bar shows the restore of the hit long before the sweep ends, or on a client after it.
+    for _, case in ipairs(host and { { 1, 7 }, { 1, 12 } } or { { 1, 12 }, { 5, 12 }, { 5, 7 }, { 10, 7 } }) do
+        local shown, length = case[1], case[2]
+
+        for _, missing in ipairs({ 40, 24, 16, 10, 0 }) do
+            P.toughness.damage = missing
+            step(4)
+            eq(string.format("%sSlow and Steady: %d missing, %d frames from the hit to the end, bar after %d", machine, missing, length, shown), counted(function ()
+                event("on_windup_trigger")
+                event("on_windup_trigger")
+                event("on_sweep_start")
+                maul_hit()
+
+                for passed_frames = 1, math.max(shown, length) do
+                    if passed_frames == shown then
+                        P.toughness.damage = math.max(missing - 16, 0)
+                    end
+
+                    frame()
+
+                    if passed_frames == length then
+                        event("on_sweep_finish", { num_hit_units = 1, combo_count = 0 })
+                    end
+                end
+            end), math.max(16 - missing, 0))
+        end
+    end
+
+    -- An enemy the client only found while re-simulating: the game queued no hit, and the restore may be done.
+    if not host then
+        P.toughness.damage = 10
+        step(4)
+        eq("client: Slow and Steady: a hit without an event, 10 missing, the bar just before the end", counted(function ()
+            event("on_windup_trigger")
+            event("on_windup_trigger")
+            event("on_sweep_start")
+            P.toughness.damage = 0
+            frame()
+            event("on_sweep_finish", { num_hit_units = 1, combo_count = 0 })
+        end), 6)
+    end
+end
+
+Managers.state.game_session = nil
 
 -- ---------------------------------------------------------------------------- the gauge
 -- The ceiling the meter compares the rate with grows with her replenishment, as the rate does.
@@ -851,9 +920,9 @@ local sister = P
 P = F.make_player(W, "zealot", { max = 100, damage = 0, tiers = {} })
 step(5)
 check("switched to the Zealot", mod._active_pulses == mod._pulses_zealot and hud._sharing == false)
-check("nothing left enabled", Pulses.enabled == false and Pulses.unit == nil and Pulses.buff_extension == nil and Pulses.charge_instance == nil)
+check("nothing left enabled", Pulses.enabled == false and Pulses.unit == nil and Pulses.buff_extension == nil)
 eq("nothing left queued", Pulses.pending_excess, 0)
-eq("no trackers left", Pulses.hit_fraction + Pulses.whip_fraction + Pulses.charge_steps, 0)
+eq("no trackers left", Pulses.hit_fraction + Pulses.whip_fraction, 0)
 eq("no regeneration left", Pulses.active_continuous_fraction(), 0)
 eq("the Zealot's melee kill: 5, none of the Sister's talents", counted(function () report("melee", "died", { weakspot = true, stacks = { holy = 1 } }) end), 5)
 eq("the old unit's kills count nothing", counted(function () report("melee", "died", { attacker = sister.unit }) end), 0)

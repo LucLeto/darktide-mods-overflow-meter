@@ -1,5 +1,5 @@
 -- Checks the Confident Strike chain rule for one archetype.
--- Usage: luajit chained.lua <root> <cryptic|veteran|zealot|psyker>
+-- Usage: luajit chained.lua <root> <archetype>
 local here = arg[0]:match("^(.*)[/\\]") or "."
 local W = dofile(here .. "/env.lua")(arg[1])
 local F = dofile(here .. "/fakes.lua")

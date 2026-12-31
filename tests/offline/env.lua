@@ -200,6 +200,12 @@ return function (root)
     modules["scripts/settings/ui/ui_workspace_settings"] = { screen = {} }
     W.modules = modules
 
+    -- Each newer class adds its own stubs, so every suite can load the whole mod.
+    local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or "."
+    for _, name in ipairs({ "adamant", "broker", "ogryn" }) do
+        dofile(here .. "/stubs_" .. name .. ".lua")(modules, W)
+    end
+
     require = function (path)
         local m = modules[path]
         if m == nil then error("unstubbed require " .. path) end

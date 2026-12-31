@@ -121,8 +121,7 @@ local CHASTISE_RULE = special_rules.dauntless_keystone_auto_chastise_restores_to
 local WHIP_RULE = special_rules.dauntless_ability_whip_replenish_toughness or "dauntless_ability_whip_replenish_toughness"
 
 --- Weapon blessings that restore Toughness on the weapons she can equip, grouped by trigger. Slow and
--- Steady (`CHARGE_TIME_TEMPLATE`) is not among them: its buff activates on much more than the hit that
--- restores, so the pulse module follows it from the wind-ups and sweeps.
+-- Steady is not among them: `OverflowMeter_blessings.lua` knows its templates itself.
 local WEAPON_TOUGHNESS_PROC_TEMPLATES = {
     -- Continuous fire
     weapon_trait_bespoke_autogun_p2_toughness_on_continuous_fire = true,
@@ -160,10 +159,6 @@ local CONTINUOUS_FIRE_TEMPLATES = {
     weapon_trait_bespoke_flamer_pistol_p1_toughness_on_continuous_fire = true,
     weapon_trait_bespoke_shotgun_p3_toughness_on_continuous_fire = true
 }
-
---- Slow and Steady: the first enemy a wound-up melee attack hits restores the tier's percentage times
--- the wind-up steps, at most 3.
-local CHARGE_TIME_TEMPLATE = "weapon_trait_bespoke_maul_2h_p1_toughness_on_hit_based_on_charge_time"
 
 -- ----------------------------------------------------------------------------
 -- Ceiling
@@ -233,8 +228,6 @@ return {
     weapon_toughness_proc_templates = WEAPON_TOUGHNESS_PROC_TEMPLATES,
     multiple_hits_templates = MULTIPLE_HITS_TEMPLATES,
     continuous_fire_templates = CONTINUOUS_FIRE_TEMPLATES,
-    charge_time_template = CHARGE_TIME_TEMPLATE,
-    max_charge_steps = 3,
 
     melee_kill_base_fraction = melee_kill_base_fraction,
 
