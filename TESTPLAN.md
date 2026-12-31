@@ -4,7 +4,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
-**Fixed on 2026-12-31, offline only so far.** They only change `Shared`, `Efficiency` and the meter, not the other totals:
+**Fixed on 2026-12-31.** They only change `Shared`, `Efficiency` and the meter, not the other totals. The first is confirmed in the Psykanium (step 1); the other two are tested offline only, because they need allies:
 - Skitarius: a restore counts as shared only when it filled nothing, as the game decides it. Before, the bar was read at the event
 - all three sharing talents: allies who are knocked down or dead no longer count
 - Skitarius: the Low / Mid / High levels include bonuses to Toughness replenishment
@@ -14,7 +14,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 - Psyker: Telekine Dome with Sanctuary, Soulstealer with the Purgatus staff's flames, the Blaze Force Sword's special and a locked Brain Rupture target, Psychic Leeching, Warp Expenditure while a special is stuck
 - Zealot: Chorus of Spiritual Fortitude, The Voice of Terra, Got Your Back, Stalwart's 50 % online
 - Veteran: On Your Toes for every draw, Target Down! without a kill report, Field Improvisation when hosting
-- Skitarius: Data Sensor Protocol's shared cooldown, Flensing Protocols for Servo-Skull kills online (confirmed on 2026-12-31, step 6), Voltaic Overcharge after a server correction
+- Skitarius: Data Sensor Protocol's shared cooldown (confirmed when hosting on 2026-12-31, step 1), Flensing Protocols for Servo-Skull kills online (confirmed on 2026-12-31, step 6), Voltaic Overcharge after a server correction
 
 **Fixed on 2026-12-29, offline only.** The runner can confirm the first two; the others are part of the steps named.
 - several talents on one kill with a partly full bar (all classes): overflow was too low
@@ -41,7 +41,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 
 ## 1. Skitarius: find what's missing
 
-**Status: two Psykanium runs done (2026-11-18); the runner's `single` and `multi` plans passed (2026-12-30, 22 of 22 trials).**
+**Status: done when hosting. Two Psykanium runs (2026-11-18), and the runner's `single` and `multi` plans passed on 2026-12-30 and again with the fixes of 2026-12-30 and 2026-12-31 (2026-12-31, two runs of 22 trials each).**
 - The second run was 7.9 % low. Every discrete source now matches the game's count and amount, including Voltaic Restoration, Data Sensor Protocol and Invigorating Overload, which are now modelled.
 - The main gap, Auto-Repair Doctrines' time at full, came from the meter not sampling while a menu, Tab or a wheel hid it. Fixed in `b871861`, together with Replenished now counted every frame.
 - Confirmed on game version 1.14.3 (runs of 2026-12-23 and 2026-12-25): Auto-Repair's time at full matches (595.2 s against 595.0 s, 491.9 s against 492.0 s).
@@ -49,7 +49,18 @@ Chronological test plan for the `integration-15-21` build. Status as of 2026-12-
 - Free play in a fresh session (2026-12-30, 16 minutes): all 627 single restores matched in count and amount, including Confident Strike, Data Sensor Protocol, Voltaic Restoration, Voltaic Overcharge and Invigorating Overload. Auto-Repair's time at full was exact (689.2 s).
   - Overflowed was 1.7 % low (11,507 against 11,708). The game counts 244 for four revives, which it books as a full bar each; the mod does not. Without them it is 0.4 % high.
   - Replenished was 2.4 % low (7,665 against 7,853). Cause: a hit and a restore in the same frame, of which the bar only shows the net change. `tests/ingame/bar_probe.lua` confirmed it in the Sister Novitiate's session: 188.9 of 188.9 missing. The README names this limit; clients are not told how much Toughness a hit took.
-- **Next:** the Skitarius has not run on a build with the fixes of 2026-12-30 and 2026-12-31 while hosting. The runner's `single` and `multi` plans cover it in a few minutes, best with Data Sensor Protocol in the build.
+- With the new build (2026-12-31), no script errors:
+  - Runner: the restores of all 36 scripted kills matched in count and amount. The largest overflow error of one kill was 0.6.
+  - 44 minutes at full Toughness: Auto-Repair Doctrines gave 18,281 in the mod and in the game.
+  - Free play, 28 minutes: all 205 single restores matched in count and amount. That includes Data Sensor Protocol, 6 of 6, with its overflow exact (1.8).
+  - Overflowed was 0.07 % high (12,608 against 12,599). Replenished was 2.6 % low (2,106 against 2,162); hits in the same frame as a restore explain all of it (55.7 of 55.7).
+- `Shared`, checked on 2026-12-31 against what the game's own Power Overflow decided for every restore, with a read-only probe:
+  - Scripted kills: 17 of 18 agreed. Free play: 66 of 69 groups of restores agreed. Regeneration at full gave 11,690 against 11,686.
+  - The free play's single restores sum to 849 on both sides, but only because its three differences cancel out (17.2 too little, 17.2 too much).
+  - Restore order: when one kill triggers several talents and fills the bar on the way, only what lands after that is shared. The game applied Flensing Protocols before Servo-Core Recharge Engine, the mod assumes the opposite. Seen twice, 7.7 too little each time.
+  - Several kills at nearly the same moment: once, 9.6 too little. Probably the mod's estimate of the missing Toughness was a fraction of a point off.
+  - A hit right after a restore at full: once, 17.2 too much. The README names this limit.
+- Not covered: `Shared` with real allies, knocked-down allies and the Low / Mid / High levels, which all need teammates.
 
 The original step:
 - Psykanium: your usual build, with as many Toughness talents as you can fit:
@@ -161,7 +172,8 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 **Status: open.**
 
 1. Fix whatever steps 1–6 turn up. Known candidates:
-   - Data Sensor Protocol's overflow is too high, because the triggering hit's Toughness damage is not seen
+   - Data Sensor Protocol's overflow may be too high online, because the triggering hit's Toughness damage is not seen. When hosting it was exact (step 1)
+   - Skitarius: `Shared` assumes a fixed order of one kill's restores (step 1). Decide whether to follow the game's order, which can be read from the list of active buffs
 2. Remove the temporary debug code.
 3. Run the final regression.
 4. Open the PRs for #15 and #21.
