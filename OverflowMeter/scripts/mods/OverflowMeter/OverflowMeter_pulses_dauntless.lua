@@ -690,13 +690,12 @@ local function _add_burning_kill(attacked_unit, attack_type)
     local kill = aura_kills[num_aura_kills]
 
     if not kill then
-        kill = { unit = nil, fixed_t = 0, waited = false }
+        kill = { unit = nil, fixed_t = 0 }
         aura_kills[num_aura_kills] = kill
     end
 
     kill.unit = attacked_unit
     kill.fixed_t = _fixed_t()
-    kill.waited = false
 end
 
 --- Returns whether the game has cleared away a dead enemy, or handed its body to the ragdolls.
@@ -710,7 +709,8 @@ end
 
 --- Decides the uncertain kills; the HUD element calls it every frame.
 -- When hosting, the restore came if the game's next fixed step began while the body was still there. A client
--- learns in one packet of the kill and of a body gone at once, so one frame later it can tell.
+-- learns in one packet of the kill and of a body gone at once. A body that goes with a later packet was still
+-- there for that step, so the frame of the report decides.
 Pulses.update = function()
     local kept = 0
 
@@ -722,9 +722,8 @@ Pulses.update = function()
             restored = _fixed_t() > kill.fixed_t
             decided = restored or _is_body_gone(kill.unit)
         else
-            decided = kill.waited
-            restored = decided and not _is_body_gone(kill.unit)
-            kill.waited = true
+            restored = not _is_body_gone(kill.unit)
+            decided = true
         end
 
         if decided then
