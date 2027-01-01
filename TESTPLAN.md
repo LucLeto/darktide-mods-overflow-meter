@@ -6,7 +6,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2027-01-
 
 **Fixed on 2027-01-01, offline only so far:** a corruptor growth destroyed in melee (the eye and its pustules) no longer counts as a melee kill, for every class. The game reports it like a kill, but gives this restore only for enemies. It added up to 5 % of maximum Toughness per growth before bonuses, and only in missions with corruptors. Talents and blessings that only ask for a kill do restore for a growth and still count. Barrels and machines never counted.
 
-**New on 2027-01-01:** the mission totals are shared with everyone in the mission who runs the mod, not only with the party (step 6, *Sharing*). It ran without errors in one online mission, but no totals arrived from the three other players, so a second player who surely has the mod is still needed. It also fixes two bugs: disabling the mod left the last totals readable, and enabling it again during a mission left the teammates' columns empty.
+**New on 2027-01-01:** the mission totals are shared with everyone in the mission who runs the mod, not only with the party (step 6, *Sharing*). It ran without errors in two online missions, but no totals arrived from the three other players of each, so a second player who surely has the mod is still needed. It also fixes two bugs: disabling the mod left the last totals readable, and enabling it again during a mission left the teammates' columns empty.
 
 **New on 2026-12-31, offline only so far:** the Arbitrator, the Hive Scum and the Ogryn (steps 4b to 4d), and for every class:
 - melee blessings count the enemies of a swing themselves, because a server correction resets the game's count on a client
@@ -99,7 +99,7 @@ The original step:
 
 ## 3. Psyker: all the new paths
 
-**Status: open.**
+**Status: build A done in the Psykanium (2026-12-30) and in one online mission (2027-01-01, step 6). Build B and the sources under *Still open* are left.**
 
 - Done in the Psykanium on 2026-12-30 with the new build: the runner's `single` and `multi` plans, 22 of 22 trials. Free play: the own Telekine Dome (2,185 ticks), Soulstealer (317 kills, many with the Purgatus staff's flames), Quietude and Mettle matched in count and amount, Warp Expenditure and Essence Harvest within the sampling. Overflowed was 0.1 % high without two revives.
 - Still open: Psychic Leeching (needs Empowered Psionics; `<nil>`), the Blaze Force Sword's special (`talent_toughness_2`, `psyker_melee_toughness`), Disrupt Destiny, Scrier's Gaze.
@@ -196,7 +196,7 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 ## 6. Multiplayer, ideally with a modded teammate
 
-**Status: done for the Sister Novitiate (2026-12-30), the Skitarius (2026-12-31) and the Zealot (2027-01-01); Psyker, the three new classes and the rest are open.**
+**Status: done for the Sister Novitiate (2026-12-30), the Skitarius (2026-12-31), the Zealot and the Psyker (both 2027-01-01); the three new classes and the rest are open.**
 
 - Skitarius, Havoc 40, 36 minutes as a client: no script errors, and all six sources of the build were counted.
   - A recount from another mod's record of the same hit reports gave 362 melee kills, 293 weakspot kills and 206 Elites and Specialists. The meter counted 358, 290 and 205. It leaves a kill out when the game refuses the restore, but the log does not show those moments. At most 68 Toughness (0.2 %) are missing.
@@ -207,13 +207,18 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
   - Melee kills 217 against 214 enemies. The mission has a corruptor event, so the other three were most likely growths; fixed on 2027-01-01.
   - Blessings 464 times, as one sum. That fits an estimate: about 2,400 shots should give roughly 405 to 450 restores of Inspiring Barrage, and 26 powered sweeps hit three or more enemies. So Syphon is not proven on its own.
   - Chorus of Spiritual Fortitude 59 seconds for 13 to 16 uses, Second Wind 86 times for 109 dodges (it has a cooldown of half a second), Got Your Back 56 times. The Voice of Terra and Prime Target (one sum in the log) and Enemies Within, Enemies Without were counted, without a second source.
+- Psyker, Auric, Smelter Complex HL-17-36, 19 minutes as a client, with the build before the growth fix: no script errors. Generated 41,918, Replenished 5,297, Overflowed 36,621. Quietude's Peril reports and the Essence Harvest buff do reach a client. Against another mod's record of the same mission:
+  - Soulstealer 587 kills against 579 enemies, melee kills 70 against 68. The mission has corruptors, so the others were most likely growths. Soulstealer restores for them in the game, the melee kill does not (fixed on 2027-01-01).
+  - Quietude: 50.3 full bars of reported Peril built up against 50.2. Without a report came another 2.3 bars built up, whose cause is open (at most 0.5 % of Generated), and 6.2 bars lost, which fits Battle Meditation: only the server knows when it triggers.
+  - Mettle and Souldrinker have one sum in the log, 38.1 bars of Toughness. With Mettle's uptime from the record, exactly Souldrinker's 3 % per second remain.
+  - Warp Expenditure: 47.6 seconds of regeneration after weakspot kills against 47.7, and 87 restores on hit against 83 first hits on enemies. Growths and barrels count in the game too. Hits of the stuck chainaxe restore nothing, as in the game.
+  - Telekine Dome with Sanctuary (281 seconds) and Essence Harvest (505 seconds) were counted, without a second source.
 - Restart the game before an online mission when test scripts were loaded. They did nothing in this mission, but it is the safe way.
-- One online mission with a Psyker, not hosting. This shows whether Quietude's Peril reports and the Essence Harvest buff reach a client. Look for the `[OFM] replenish` and `headroom` lines.
 - One mission as a client with one of the three new classes comes first: the `[OFM] predicted:` lines compare how long restores from the own swings wait with how long the server's answer took. They should be within about 40 ms of each other.
 - One mission as a client with Gloryhunter or Reassuringly Accurate, or with Syphon and no other Toughness blessing. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
 - As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
 - Sharing, with a second player who runs the mod. At the end of the mission the log has one `[OFM] share: player=…` line for each other player, without their name or account id:
-  - first look (2027-01-01): three players outside the party. Their presence arrived, which is how the totals travel, but no totals from any of them. Most likely none has the mod; the log cannot tell that from the game keeping our entry back
+  - first look (two missions on 2027-01-01): three players outside the party each time. Their presence arrived, which is how the totals travel, but no totals from any of them. Most likely none has the mod; the log cannot tell that from the game keeping our entry back
   - **before the release:** a player who is *not* in your party. Their column must fill. In the log their line says `party=false`, `payload=… bytes`, `mission=same` and `shown=` with their total (`mission=unknown` if they still run 1.5.0). `mission=other` for a player with this version would mean that the mission numbers do not match and need a fix; until then the rule for 1.5.0 applies. `presence=true payload=none` for somebody who does run the mod would mean that the game's service keeps the value back; then the README, the tooltip and the Nexus text must say "party" again
   - if they still run 1.5.0, they need Power Overflow or Born Leader and a total above 0; other builds publish nothing there
   - your totals appear on their scoreboard, with Shared as `-` or `0`. Outside your party they need this version for that
