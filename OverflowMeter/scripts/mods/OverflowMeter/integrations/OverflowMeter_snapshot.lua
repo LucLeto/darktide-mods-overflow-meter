@@ -258,7 +258,8 @@ end
 
 --- Copies a teammate's decoded payload into their entry, sanitising every value.
 -- A payload with `sh` 0 comes from a build without a sharing talent, and its share values are 0.
--- Version 1 payloads have no `sh`; they were only published by builds with a sharing talent.
+-- Version 1 payloads have no `sh`; they were only published by builds with a sharing talent. The class
+-- must be one the mod knows, so no text a stranger made up reaches a scoreboard.
 -- ?string: account_id teammate's account id
 -- ?tab: peer decoded payload from `OverflowMeter_share.lua`
 -- treturn: ?tab entry
@@ -272,7 +273,7 @@ Snapshot.update_peer = function (account_id, peer)
     local shared = has_share_metrics and _stat(peer.s) or 0
     local shared_total = has_share_metrics and _stat(peer.st) or 0
 
-    entry.archetype = type(peer.a) == "string" and peer.a or nil
+    entry.archetype = mod._pulses_by_archetype[peer.a] and peer.a or nil
     entry.has_share_metrics = has_share_metrics
     entry.remote = true
     entry.generated = _stat(peer.g)

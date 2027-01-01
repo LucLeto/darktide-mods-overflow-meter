@@ -19,7 +19,7 @@ suite() {
 }
 
 dir=.
-for s in zealot psyker cryptic veteran_truth vet21 truth truth2 headroom_diag diag headroom predicted blessings kill_blessings blessing_rules veteran_fixes refused timing dauntless adamant broker ogryn sweeps ogryn_blessings truth_classes gaps_zealot gaps_psyker gaps_veteran gaps_skitarius; do suite "$s.lua" "$root"; done
+for s in zealot psyker cryptic veteran_truth vet21 truth truth2 headroom_diag diag headroom predicted blessings kill_blessings blessing_rules veteran_fixes refused timing dauntless adamant broker ogryn sweeps ogryn_blessings truth_classes gaps_zealot gaps_psyker gaps_veteran gaps_skitarius mission_sharing; do suite "$s.lua" "$root"; done
 for a in cryptic veteran zealot psyker dauntless adamant broker ogryn; do suite chained.lua "$root" $a; done
 for v in all none; do suite cryptic2.lua "$root" $v; done
 for o in mod_first hud_first; do suite hidden.lua "$root" $o; done

@@ -4,6 +4,8 @@ Chronological test plan for the `integration-15-21` build. Status as of 2027-01-
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
+**New on 2027-01-01, offline only so far:** the mission totals are shared with everyone in the mission who runs the mod, not only with the party (step 6, *Sharing*). It also fixes two bugs: disabling the mod left the last totals readable, and enabling it again during a mission left the teammates' columns empty.
+
 **New on 2026-12-31, offline only so far:** the Arbitrator, the Hive Scum and the Ogryn (steps 4b to 4d), and for every class:
 - melee blessings count the enemies of a swing themselves, because a server correction resets the game's count on a client
 - Inspiring Barrage on the Kickback and the Thugshot, grenade launchers put away before the kill, Slow and Steady counted at the hit (also the Sister Novitiate's)
@@ -201,9 +203,16 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 - One mission as a client with one of the three new classes comes first: the `[OFM] predicted:` lines compare how long restores from the own swings wait with how long the server's answer took. They should be within about 40 ms of each other.
 - One mission as a client with Gloryhunter, Reassuringly Accurate or Syphon. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
 - As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
-- Sharing:
-  - your totals appear on their scoreboard, with Shared as `-` or `0`
-  - turning off `Share mission summary` removes them
+- Sharing, with a second player who runs the mod. At the end of the mission the log has one `[OFM] share: player=…` line for each other player, without their name or account id:
+  - **before the release:** a player who is *not* in your party. Their column must fill. In the log their line says `party=false`, `payload=… bytes`, `mission=same` and `shown=` with their total (`mission=unknown` if they still run 1.5.0). `mission=other` for a player with this version would mean that the mission numbers do not match and need a fix; until then the rule for 1.5.0 applies. `presence=true payload=none` for somebody who does run the mod would mean that the game's service keeps the value back; then the README, the tooltip and the Nexus text must say "party" again
+  - if they still run 1.5.0, they need Power Overflow or Born Leader and a total above 0; other builds publish nothing there
+  - your totals appear on their scoreboard, with Shared as `-` or `0`. Outside your party they need this version for that
+  - they wait in the Psykhanium before the mission: their column starts at 0, not at the Psykhanium total. This only says something if they still run 1.5.0 with one of those two talents, because this version publishes nothing alone in the Psykhanium
+  - join a running mission once: the columns of the others fill within a few seconds, also of somebody who is dead
+  - a player-hosted session with the Realms mod is the easiest way to meet outside a party, and it is not an official match. Play two missions in a row in the same session: the columns start at 0 in the second one. Once also together in the Psykhanium
+  - they leave early: their column keeps the last totals
+  - turning off `Share mission summary` stops new numbers. The ones already shown stay until the mission is over
+  - disabling and enabling the mod during the mission: their column is back within a few seconds (if they run 1.5.0 and are dead at that moment, only after their total changes)
   - a teammate on the old mod version gets no errors
 
 ## 7. Wrap-up (development side)
