@@ -1,6 +1,6 @@
 # Test plan: generic Toughness tracking (#15) and the Veteran timers (#21)
 
-Chronological test plan for the `integration-15-21` build. Status as of 2026-12-31.
+Chronological test plan for the `integration-15-21` build. Status as of 2027-01-01.
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
@@ -126,7 +126,8 @@ The original step:
 - Covered: melee kill, Punishing Shot, Restored by Violence, Catechism of Repulsion, Expert Duellist, Invigorating Lashes, Emboldened by Persecution, Unburdened, Sanctified Retribution, Hardened Warrior, Effort Brings Reward, Sanctified Restoration. The build's blessings (Confident Strike, Born in Blood, Gloryhunter) matched as one sum; the game does not log them apart.
 - The meter showed *Shared Boon* and *Ready*.
 - Online mission as a client (2026-12-30, 47 minutes, no errors): all six sources of the build were counted: Strength in Congregation, Expert Duellist, Hardened Warrior, Sanctified Restoration, blessings and melee kills. Sharing with allies ran: about 14,576 shared, 84 % efficiency.
-- **Next:** Revitalising Aura in a mission and the Mace of the Righteous.
+- Revitalising Aura online, measured by TheOtherDude with their own mod (#25): no restore in 82 of 82 direct kills whose body was gone together with the kill report, a restore in both kills whose body went 17 and 31 ms later. The rule was right, but on a client we looked one frame too late and could miss the second kind. Fixed on 2027-01-01, tested offline only.
+- **Next:** our own count of Revitalising Aura in a mission, and the Mace of the Righteous.
 
 - Psykanium, with bots in Coherency: the meter shows *Shared Boon*, switches between Ready and Sharing, and never shows Inactive. Without Shared Boon there is no meter, but the statistics run.
 - Psykanium: compare every `dauntless_talent:<talent>` line with the game's figure. Take Expert Duellist, Restored by Violence, the Neural Whip with Invigorating Lashes and a Mace of the Righteous with Slow and Steady at least once. The whip appears as `dauntless_whip`, melee kills as `melee_kill`, and Slow and Steady under `<nil>` as `source=blessing`.
