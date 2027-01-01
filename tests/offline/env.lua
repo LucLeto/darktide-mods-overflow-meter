@@ -1,6 +1,9 @@
 -- Offline stub environment for Overflow Meter. Loads the mod from a root directory into globals.
 -- Usage: local W = dofile("env.lua")(root)  -- root contains OverflowMeter/scripts/...
-return function (root)
+-- opts.disabled loads the mod turned off, as DMF does for a mod the player disabled earlier.
+return function (root, opts)
+    opts = opts or {}
+
     local W = { warnings = {}, echoes = {}, infos = {}, hooks = {}, deferred = {}, t = 0 }
 
     -- ------------------------------------------------------------------ cjson (flat objects)
@@ -86,19 +89,85 @@ return function (root)
                 game_mode_state = function () return W.game_mode_state end,
                 end_conditions_met = function () return false end
             },
-            extension = { system = function () return nil end }
+            extension = {
+                system = function (_, name)
+                    if name == "component_system" and W.level_seed then
+                        return { get_level_seed = function () return W.level_seed end }
+                    end
+                    return nil
+                end
+            }
         },
         player = {
             local_player_safe = function () return W.player end,
-            players = function () return { W.player } end
+            players = function () return { W.player } end,
+            human_players = function ()
+                local players = { W.player }
+                for _, player in pairs(W.remote_players) do players[#players + 1] = player end
+                return players
+            end
         },
         presence = {
-            _update_my_presence = function (self, white_list) W.presence_pushes = (W.presence_pushes or 0) + 1 end
+            -- Sends what the game would send: the key values for the requested keys. `W.published` is what
+            -- the presence service then holds.
+            _update_my_presence = function (self, white_list)
+                W.presence_pushes = (W.presence_pushes or 0) + 1
+                for key, value in pairs(CLASS.PresenceEntryMyself.create_key_values({}, white_list)) do
+                    W.published[key] = value
+                end
+            end,
+            get_presence = function (self, account_id)
+                W.presence_requests[#W.presence_requests + 1] = account_id
+                W.presence_entries[account_id] = W.presence_entries[account_id] or W.presence_entry(account_id)
+                return W.presence_entries[account_id]
+            end
         },
         party_immaterium = {
-            all_members = function () return W.party_members or {} end
+            all_members = function () return W.party_members end
         }
     }
+
+    -- The presence service: what this client published, and per account what the others published.
+    W.published = {}
+    W.service = {}
+    W.presence_requests = {}
+    W.presence_entries = {}
+    W.remote_players = {}
+    W.party_members = {}
+
+    -- A presence entry as the game keeps it: dropped (`alive` false) when nobody asked `is_alive`.
+    W.presence_entry = function (account_id)
+        local entry = { alive = true, asked = 0 }
+        function entry:is_myself() return false end
+        function entry:is_alive() self.asked = self.asked + 1 return self.alive end
+        function entry:_key_value_string(key)
+            local values = W.service[account_id]
+            return values and values[key] or nil
+        end
+        return entry
+    end
+
+    --- Puts another player into the mission, or changes what they publish.
+    -- The player is a stranger unless `options.party` is set; `options.loading` leaves their character out.
+    W.teammate = function (account_id, payload, options)
+        options = options or {}
+        W.service[account_id] = { activity_id = "mission", overflow_meter_summary = payload }
+        local player = W.remote_players[account_id]
+        if not player then
+            player = { remote = true }
+            function player:account_id() return account_id end
+            function player:unit_is_alive() return self.player_unit ~= nil end
+            W.remote_players[account_id] = player
+            if options.party then
+                W.party_members[#W.party_members + 1] = {
+                    account_id = function () return account_id end,
+                    presence = function () return Managers.presence:get_presence(account_id) end
+                }
+            end
+        end
+        player.player_unit = not options.loading and { name = account_id } or nil
+        return player
+    end
 
     -- ------------------------------------------------------------------ require stubs
     local modules = {}
@@ -251,6 +320,8 @@ return function (root)
     -- ------------------------------------------------------------------ mod
     local mod = {}
     W.mod = mod
+    W.enabled = not opts.disabled
+    W.hook_data = {}
     local function hook_key(obj, method)
         return tostring(obj) .. "|" .. method
     end
@@ -265,6 +336,8 @@ return function (root)
             return
         end
         local key = hook_key(target, method)
+        if not W.hooks[key] then W.hook_data[key] = { active = W.enabled } end
+        local data = W.hook_data[key]
         if W.hooks[key] then
             W.warnings[#W.warnings + 1] = "Attempting to rehook active hook [" .. method .. "]"
             return
@@ -272,10 +345,14 @@ return function (root)
         W.hooks[key] = true
         local orig = target[method] or function () end
         if kind == "hook" then
-            target[method] = function (...) return handler(orig, ...) end
+            target[method] = function (...)
+                if not data.active then return orig(...) end
+                return handler(orig, ...)
+            end
         else
             target[method] = function (...)
                 local r = { orig(...) }
+                if not data.active then return unpack(r) end
                 local ok, err = pcall(handler, ...)
                 if not ok then W.warnings[#W.warnings + 1] = "safe hook error: " .. tostring(err) end
                 return unpack(r)
@@ -285,6 +362,12 @@ return function (root)
 
     function mod:hook(obj, method, handler) return generic_hook(obj, method, handler, "hook") end
     function mod:hook_safe(obj, method, handler) return generic_hook(obj, method, handler, "hook_safe") end
+    local function toggle_hook(obj, method, active)
+        local data = W.hook_data[hook_key(obj, method)]
+        if data then data.active = active else W.warnings[#W.warnings + 1] = "toggling a hook that doesn't exist: " .. method end
+    end
+    function mod:hook_enable(obj, method) toggle_hook(obj, method, true) end
+    function mod:hook_disable(obj, method) toggle_hook(obj, method, false) end
     function mod:io_dofile(path)
         local chunk = assert(loadfile(root .. "/" .. path .. ".lua"))
         return chunk()
@@ -301,7 +384,13 @@ return function (root)
     function mod:error(fmt, ...) W.warnings[#W.warnings + 1] = "error: " .. string.format(fmt, ...) end
     function mod:warning(fmt, ...) W.warnings[#W.warnings + 1] = "warning: " .. string.format(fmt, ...) end
     function mod:get(id) return nil end
-    function mod:is_enabled() return true end
+    function mod:is_enabled() return W.enabled end
+    -- Turns the mod on or off in DMF's order: the hooks first, then the callback.
+    W.toggle = function (enabled)
+        W.enabled = enabled
+        for _, data in pairs(W.hook_data) do data.active = enabled end
+        if enabled then mod.on_enabled() else mod.on_disabled() end
+    end
     function mod:register_hud_element(def) W.hud_def = def end
 
     local other_mods = {}
@@ -317,6 +406,7 @@ return function (root)
     -- ------------------------------------------------------------------ load
     local entry = assert(loadfile(root .. "/OverflowMeter/scripts/mods/OverflowMeter/OverflowMeter.lua"))
     entry()
+    if opts.disabled then W.toggle(false) end
     mod.on_all_mods_loaded()
 
     W.Toughness = modules["scripts/utilities/toughness/toughness"]

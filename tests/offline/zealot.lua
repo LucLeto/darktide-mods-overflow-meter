@@ -324,6 +324,9 @@ check("efficiency not available", entry and not Snapshot.is_available(entry, Sna
 check("generated available", entry and Snapshot.is_available(entry, Snapshot.METRICS[1]))
 
 mod.update(2)
+check("nothing published while nobody else is in the mission", CLASS.PresenceEntryMyself.create_key_values({}, nil).overflow_meter_summary == "")
+W.teammate("acc_v1", nil)
+mod.update(2)
 local key_values = CLASS.PresenceEntryMyself.create_key_values({}, nil)
 local raw = key_values.overflow_meter_summary
 check("payload published", type(raw) == "string" and raw ~= "", raw)
@@ -345,30 +348,17 @@ settings.share_mission_summary = true
 mod.on_setting_changed("share_mission_summary")
 
 -- ---------------------------------------------------------------------------- peers
-local function member(account_id, raw_value)
-    local presence = {
-        is_myself = function () return false end,
-        _key_value_string = function (_, key) return raw_value end
-    }
-    return {
-        account_id = function () return account_id end,
-        presence = function () return presence end
-    }
-end
-
 local v1 = '{"a":"cryptic","e":80,"g":100,"o":40,"pv":1,"r":60,"s":20,"st":40}'
 local v2_share = '{"a":"veteran","e":90,"g":200,"o":50,"pv":2,"r":150,"s":30,"sh":1,"st":60}'
 local v2_noshare = '{"a":"zealot","g":300,"o":120,"pv":2,"r":180,"sh":0}'
 local v2_spoof = '{"a":"zealot","e":99,"g":300,"o":120,"pv":2,"r":180,"s":77,"sh":0,"st":88}'
-W.party_members = {
-    member("acc_v1", v1),
-    member("acc_v2s", v2_share),
-    member("acc_v2n", v2_noshare),
-    member("acc_spoof", v2_spoof),
-    member("acc_bad", "{bad"),
-    member("acc_big", string.rep("x", 2000)),
-    member("acc_num", 12)
-}
+W.teammate("acc_v1", v1)
+W.teammate("acc_v2s", v2_share)
+W.teammate("acc_v2n", v2_noshare)
+W.teammate("acc_spoof", v2_spoof)
+W.teammate("acc_bad", "{bad")
+W.teammate("acc_big", string.rep("x", 2000))
+W.teammate("acc_num", 12)
 
 -- fake scoreboard hosts, then rerun adapter setup
 local sb_rows = {}
@@ -403,6 +393,7 @@ W.other_mods.AnotherScoreboard = {
 }
 Snapshot.setup()
 
+mod.update(2)
 local ok_push = pcall(mod._share.push_peers)
 check("push_peers no error", ok_push)
 
@@ -445,7 +436,7 @@ check("another: zealot generated set", count_updates(as_updates, "key", "1_gener
 check("another: v1 shared set", count_updates(as_updates, "key", "4_shared", "acc_v1") >= 1)
 
 -- a peer whose build later shares clears the mark and accumulates from 0
-W.party_members = { member("acc_v2n", '{"a":"zealot","e":50,"g":310,"o":120,"pv":2,"r":190,"s":15,"sh":1,"st":45}') }
+W.teammate("acc_v2n", '{"a":"zealot","e":50,"g":310,"o":120,"pv":2,"r":190,"s":15,"sh":1,"st":45}')
 mod._share.push_peers()
 local c = cell("overflow_meter_shared", "acc_v2n")
 check("scoreboard: mark cleared", c and c.text_data == nil and c.text == nil, c and c.text_data)

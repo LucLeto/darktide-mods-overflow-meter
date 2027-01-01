@@ -4,21 +4,9 @@ local here = arg[0]:match("^(.*)[/\\]") or "."
 local W = dofile(here .. "/env.lua")(arg[1])
 local mod = W.mod
 
-local function member(account_id, raw_value)
-    local presence = {
-        is_myself = function () return false end,
-        _key_value_string = function (_, key) return raw_value end
-    }
-    return {
-        account_id = function () return account_id end,
-        presence = function () return presence end
-    }
-end
-
-W.party_members = {
-    member("acc_noshare", '{"a":"zealot","g":479,"o":404,"pv":2,"r":75,"sh":0}'),
-    member("acc_share", '{"a":"cryptic","e":100,"g":40,"o":30,"pv":2,"r":10,"s":8,"sh":1,"st":15}')
-}
+W.teammate("acc_noshare", '{"a":"zealot","g":479,"o":404,"pv":2,"r":75,"sh":0}', { party = true })
+W.teammate("acc_share", '{"a":"cryptic","e":100,"g":40,"o":30,"pv":2,"r":10,"s":8,"sh":1,"st":15}', { party = true })
+mod.update(2)
 
 local ok, err = pcall(mod._share.push_peers)
 local a = mod._snapshot.get("acc_noshare")
