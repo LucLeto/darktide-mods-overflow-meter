@@ -892,7 +892,7 @@ Pulses.on_attack_result = function(damage_profile, attacked_unit, attacking_unit
     local is_kill = attack_result == ATTACK_RESULT_DIED
 
     if attack_type == ATTACK_TYPE_MELEE then
-        if is_kill then
+        if is_kill and Blocked.is_enemy_kill(attacking_unit, attacked_unit) then
             _add_pulse(Sources.melee_kill_base_fraction * _replenish_multiplier(true), false, nil, SOURCE_MELEE_KILL)
         end
 

@@ -5,6 +5,7 @@
 -- events do not pass through that check, so the pulse modules ask this module before counting one.
 -- The reason lists mirror `PlayerUnitToughnessExtension._toughness_regen_disabled` (1.14); restores
 -- the game gives without a reason, such as kills and blessings, are blocked by all three keywords.
+-- The module also knows the melee kills that restore nothing, because the target was no enemy.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._blocked_replenish`.
 -- module: OverflowMeter_blocked_replenish
@@ -63,6 +64,14 @@ local COMBAT_ABILITY_REASONS = {
     zealot_stealth = true
 }
 
+--- Breed types of mission props. Of these only corruptor growths, which are living props, are reported as
+-- killed; barrels and machines only as damaged. The others are listed in case that changes.
+local PROP_BREED_TYPES = {
+    living_prop = true,
+    objective_prop = true,
+    prop = true
+}
+
 local Blocked = {}
 
 --- Returns whether the game would refuse a replenish for a player, the local one or an ally, right now.
@@ -95,6 +104,27 @@ Blocked.is_blocked = function (character_state_component, assisted_state_input_c
     end
 
     return false
+end
+
+--- Returns whether a kill of the local player was an enemy, as the base melee-kill restore asks.
+-- The game reports a destroyed corruptor growth like a kill, but this restore is only for enemies. Kill
+-- talents and blessings ask no such question and do restore for a growth. The side is only asked about a
+-- prop: a dead enemy loses its side when it becomes a ragdoll. A target the client can no longer find
+-- counts as an enemy, because its body may be gone before the report comes.
+-- param: unit local player's unit
+-- ?param: attacked_unit unit that was killed
+-- treturn: bool
+Blocked.is_enemy_kill = function (unit, attacked_unit)
+    local unit_data_extension = attacked_unit and ScriptUnit.has_extension(attacked_unit, "unit_data_system")
+    local breed = unit_data_extension and unit_data_extension.breed and unit_data_extension:breed()
+
+    if not breed or not PROP_BREED_TYPES[breed.breed_type] then
+        return true
+    end
+
+    local side_system = Managers.state.extension:system("side_system")
+
+    return side_system and side_system:is_enemy(unit, attacked_unit) or false
 end
 
 return Blocked
