@@ -4,7 +4,9 @@ Chronological test plan for the `integration-15-21` build. Status as of 2027-01-
 
 **New: most of this can run by script.** `tests/ingame/` holds a runner that spawns enemies, sets the Toughness bar and compares every single kill in the Psykhanium. Its README lists the commands. Steps 1 to 5 use it first; playing is only needed for what it cannot trigger, and for step 6. First run in the game on 2026-12-30: Veteran (`single`, `multi`, `hand`) Skitarius and Sister Novitiate (`single`, `multi`), all passed.
 
-**New on 2027-01-01, offline only so far:** the mission totals are shared with everyone in the mission who runs the mod, not only with the party (step 6, *Sharing*). It also fixes two bugs: disabling the mod left the last totals readable, and enabling it again during a mission left the teammates' columns empty.
+**Fixed on 2027-01-01, offline only so far:** a corruptor growth destroyed in melee (the eye and its pustules) no longer counts as a melee kill, for every class. The game reports it like a kill, but gives this restore only for enemies. It added up to 5 % of maximum Toughness per growth before bonuses, and only in missions with corruptors. Talents and blessings that only ask for a kill do restore for a growth and still count. Barrels and machines never counted.
+
+**New on 2027-01-01:** the mission totals are shared with everyone in the mission who runs the mod, not only with the party (step 6, *Sharing*). It ran without errors in one online mission, but no totals arrived from the three other players, so a second player who surely has the mod is still needed. It also fixes two bugs: disabling the mod left the last totals readable, and enabling it again during a mission left the teammates' columns empty.
 
 **New on 2026-12-31, offline only so far:** the Arbitrator, the Hive Scum and the Ogryn (steps 4b to 4d), and for every class:
 - melee blessings count the enemies of a swing themselves, because a server correction resets the game's count on a client
@@ -18,7 +20,7 @@ Chronological test plan for the `integration-15-21` build. Status as of 2027-01-
 **Fixed on 2026-12-30, offline only so far.** An audit of every Toughness source found 16 gaps. All but two rare ones are fixed; the new build has to confirm these in the Psykanium:
 - all classes: a restore the bar never showed is forgotten in time, also while regeneration ticks (`OverflowMeter_headroom.lua`); Replenished counts while maximum Toughness rises
 - Psyker: Telekine Dome with Sanctuary, Soulstealer with the Purgatus staff's flames, the Blaze Force Sword's special and a locked Brain Rupture target, Psychic Leeching, Warp Expenditure while a special is stuck
-- Zealot: Chorus of Spiritual Fortitude, The Voice of Terra, Got Your Back, Stalwart's 50 % online
+- Zealot: Chorus of Spiritual Fortitude and The Voice of Terra (confirmed in the Psykanium on 2026-12-30, step 4), Got Your Back and Stalwart's 50 % online (counted online on 2027-01-01, step 6)
 - Veteran: On Your Toes for every draw, Target Down! without a kill report, Field Improvisation when hosting
 - Skitarius: Data Sensor Protocol's shared cooldown (confirmed when hosting on 2026-12-31, step 1), Flensing Protocols for Servo-Skull kills online (confirmed on 2026-12-31, step 6), Voltaic Overcharge after a server correction
 
@@ -110,13 +112,14 @@ The original step:
 
 ## 4. Zealot: elite regen and refused restores
 
-**Status: builds A and B done in the Psykanium (2026-12-30) with the build before the fixes below.**
+**Status: builds A to C done in the Psykanium (2026-12-30, A and B with the build before the fixes below), and one online mission (2027-01-01).**
 
 - The runner found a bug: with a partly full bar, Overflowed was 1.1 to 2.2 too high per kill while Enemies Within, Enemies Without was ticking. Fixed in `OverflowMeter_headroom.lua`; tried in the running game, the error was 0 to 0.3.
 - Free play with the fix: melee kills, Vicious Offering, Second Wind, Fury of the Faithful, Stalwart and Enemies Within, Enemies Without matched in count and amount.
 - Overflowed was 4.7 % low. All of it is restores without a reason that the mod does not count (527); The Voice of Terra is the only known one in that build. Build B: Retributor's Stance and Invigorating Revelation exact, the same gap (308).
 - Build C with the new build (2026-12-30): Chorus of Spiritual Fortitude exact (1,176 restores), Stalwart exact, and the restores without a reason (The Voice of Terra, blessings, Prime Target) within 0.3 %. Overflowed over the whole session: 15,672 against 15,674.
-- **Next:** Got Your Back in a solo mission with bots, and one online mission for Stalwart's 50 % and Chorus as a client.
+- Online mission as a client (2027-01-01): all Toughness talents of the build and the melee kills were counted. Its two blessings have only one sum in the log, so Syphon is not proven (step 6). Stalwart's 50 %, Chorus of Spiritual Fortitude and Got Your Back were counted online for the first time.
+- **Next, optional:** Got Your Back in a solo mission with bots. Only that compares its amount with the game's own figure.
 
 
 - Real solo mission with Prime Target. Stand in fire or gas a few times on purpose; procs there must no longer count.
@@ -129,7 +132,8 @@ The original step:
 - The meter showed *Shared Boon* and *Ready*.
 - Online mission as a client (2026-12-30, 47 minutes, no errors): all six sources of the build were counted: Strength in Congregation, Expert Duellist, Hardened Warrior, Sanctified Restoration, blessings and melee kills. Sharing with allies ran: about 14,576 shared, 84 % efficiency.
 - Revitalising Aura online, measured by TheOtherDude with their own mod (#25): no restore in 82 of 82 direct kills whose body was gone together with the kill report, a restore in both kills whose body went 17 and 31 ms later. The rule was right, but on a client we looked one frame too late and could miss the second kind. Fixed on 2027-01-01, tested offline only.
-- **Next:** our own count of Revitalising Aura in a mission, and the Mace of the Righteous.
+- Real solo mission (2027-01-01, 58 minutes, about 23 of them fighting, no script errors) with the build that has the sharing. Restored by Violence matched 594 of 594 and melee kills 152 of 152. Generated 10,356 against the game's 10,415, Replenished 4,732 against 4,783, Overflowed 5,624 against 5,632, of which one revive gave 13. The build did not have Revitalising Aura.
+- **Next:** our own count of Revitalising Aura in a mission, and the Mace of the Righteous with Slow and Steady. The Mace itself was the weapon of the solo mission.
 
 - Psykanium, with bots in Coherency: the meter shows *Shared Boon*, switches between Ready and Sharing, and never shows Inactive. Without Shared Boon there is no meter, but the statistics run.
 - Psykanium: compare every `dauntless_talent:<talent>` line with the game's figure. Take Expert Duellist, Restored by Violence, the Neural Whip with Invigorating Lashes and a Mace of the Righteous with Slow and Steady at least once. The whip appears as `dauntless_whip`, melee kills as `melee_kill`, and Slow and Steady under `<nil>` as `source=blessing`.
@@ -171,7 +175,7 @@ The original step:
 
 ## 5. Blessing sweep
 
-**Status: Confident Strike verified on the Arc Maul (Skitarius); the rest is open.**
+**Status: Confident Strike verified on the Arc Maul (Skitarius). Inspiring Barrage on the Shredder Autopistol was counted online in about the number we estimated (step 6), but not yet compared with the game's own figure. The rest is open.**
 
 Combine this with steps 1–4 by equipping these weapons:
 - Confident Strike on a maul (now follows the game's chain count, for every class)
@@ -192,18 +196,24 @@ A short Psykanium session per weapon is enough. Blessings show up in the compari
 
 ## 6. Multiplayer, ideally with a modded teammate
 
-**Status: done for the Sister Novitiate (2026-12-30) and the Skitarius (2026-12-31); Zealot, Psyker, the three new classes and the rest are open.**
+**Status: done for the Sister Novitiate (2026-12-30), the Skitarius (2026-12-31) and the Zealot (2027-01-01); Psyker, the three new classes and the rest are open.**
 
 - Skitarius, Havoc 40, 36 minutes as a client: no script errors, and all six sources of the build were counted.
   - A recount from another mod's record of the same hit reports gave 362 melee kills, 293 weakspot kills and 206 Elites and Specialists. The meter counted 358, 290 and 205. It leaves a kill out when the game refuses the restore, but the log does not show those moments. At most 68 Toughness (0.2 %) are missing.
   - The amounts fit Havoc's lower maximum Toughness and a Sister Novitiate's +20 % replenishment.
   - `Shared` was about 9 to 14 % too low (estimate), because the Sister Novitiate's Strength in Congregation is shared again and the mod does not count that yet (#26).
+- Zealot, Auric, Silo Cluster 18-66/a, 19 minutes as a client: no script errors. Generated 43,179, Replenished 4,496, Overflowed 38,683. A recount from another mod's record of the same mission:
+  - Vicious Offering 15 of 15. Stalwart's burst 8 times, and the log shows 8 separate stretches of Fury.
+  - Melee kills 217 against 214 enemies. The mission has a corruptor event, so the other three were most likely growths; fixed on 2027-01-01.
+  - Blessings 464 times, as one sum. That fits an estimate: about 2,400 shots should give roughly 405 to 450 restores of Inspiring Barrage, and 26 powered sweeps hit three or more enemies. So Syphon is not proven on its own.
+  - Chorus of Spiritual Fortitude 59 seconds for 13 to 16 uses, Second Wind 86 times for 109 dodges (it has a cooldown of half a second), Got Your Back 56 times. The Voice of Terra and Prime Target (one sum in the log) and Enemies Within, Enemies Without were counted, without a second source.
 - Restart the game before an online mission when test scripts were loaded. They did nothing in this mission, but it is the safe way.
-- One mission each as Psyker and Zealot as a client. This shows whether Quietude's Peril reports and the elite and Essence Harvest buffs reach a client. Look for the `[OFM] replenish` and `headroom` lines.
+- One online mission with a Psyker, not hosting. This shows whether Quietude's Peril reports and the Essence Harvest buff reach a client. Look for the `[OFM] replenish` and `headroom` lines.
 - One mission as a client with one of the three new classes comes first: the `[OFM] predicted:` lines compare how long restores from the own swings wait with how long the server's answer took. They should be within about 40 ms of each other.
-- One mission as a client with Gloryhunter, Reassuringly Accurate or Syphon. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
+- One mission as a client with Gloryhunter or Reassuringly Accurate, or with Syphon and no other Toughness blessing. The log must show `[OFM] client source=blessing` for it. Solo play and the Psykanium cannot show this, because hosting always worked.
 - As a Veteran, a teammate kills the enemy you tagged: `[OFM] client source=veteran_tag` must appear. Once also after your own death: no error in the log.
 - Sharing, with a second player who runs the mod. At the end of the mission the log has one `[OFM] share: player=…` line for each other player, without their name or account id:
+  - first look (2027-01-01): three players outside the party. Their presence arrived, which is how the totals travel, but no totals from any of them. Most likely none has the mod; the log cannot tell that from the game keeping our entry back
   - **before the release:** a player who is *not* in your party. Their column must fill. In the log their line says `party=false`, `payload=… bytes`, `mission=same` and `shown=` with their total (`mission=unknown` if they still run 1.5.0). `mission=other` for a player with this version would mean that the mission numbers do not match and need a fix; until then the rule for 1.5.0 applies. `presence=true payload=none` for somebody who does run the mod would mean that the game's service keeps the value back; then the README, the tooltip and the Nexus text must say "party" again
   - if they still run 1.5.0, they need Power Overflow or Born Leader and a total above 0; other builds publish nothing there
   - your totals appear on their scoreboard, with Shared as `-` or `0`. Outside your party they need this version for that
