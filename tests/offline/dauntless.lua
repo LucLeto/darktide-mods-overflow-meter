@@ -236,13 +236,16 @@ eq("Revitalising Aura, client, body gone after the death animation", counted(fun
     frame()
     target.gone = true
 end), 5)
-eq("Revitalising Aura, client, body gone one frame after the report", counted(function ()
-    local target = collapsing()
+-- One server step later the game has given the restore, even when the next frame already shows the body gone.
+for _, attack_type in ipairs({ "ranged", "melee", "shout" }) do
+    eq("Revitalising Aura, client, body gone one frame after the report, " .. attack_type, counted(function ()
+        local target = collapsing()
 
-    report("ranged", "died", { target = target })
-    frame()
-    target.gone = true
-end), 0)
+        report(attack_type, "died", { target = target })
+        frame()
+        target.gone = true
+    end), attack_type == "melee" and 10 or 5)
+end
 eq("Revitalising Aura, client, a second kill while the first is undecided", counted(function ()
     report("ranged", "died", { stacks = { holy = 1 } })
     frame()

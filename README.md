@@ -571,7 +571,7 @@ The summary inherits all of the above, plus:
 
 ## Credits & Sources
 
-Thanks to [TheOtherDude](https://github.com/TheOtherDude) for suggesting the Sister Novitiate support and describing her talents in [#25](https://github.com/LucLeto/darktide-mods-overflow-meter/issues/25).
+Thanks to [TheOtherDude](https://github.com/TheOtherDude) for suggesting the Sister Novitiate support and describing her talents, and for measuring in online missions when Revitalising Aura restores, in [#25](https://github.com/LucLeto/darktide-mods-overflow-meter/issues/25).
 
 Talent, ability, keystone, and blessing data and icons are taken from the excellent guides by [kuli](https://steamcommunity.com/id/kulii):
 
