@@ -79,6 +79,8 @@ local WEAKSPOT_TYPE_SHIELD = "shield"
 local DEFAULT_POWER_LEVEL = PowerLevelSettings.default_power_level or 500
 --- Mutator that makes enemies harder to stagger in some missions.
 local STAGGER_MUTATOR_NAME = "mutator_higher_stagger_thresholds"
+--- Mutator of the first story mission, where Captains appear without their void shield.
+local NO_VOID_SHIELD_MUTATOR_NAME = "mutator_depleted_captain_shields"
 local CHARGE_DAMAGE_PROFILE_NAME = Sources.charge_damage_profile_name
 local PERFECT_BLOCK_SOUND_EVENT = Sources.perfect_block_sound_event
 --- How long the enemies hit by Break the Line are remembered after the last one, in seconds. The charge
@@ -661,11 +663,30 @@ local function _power_level(damage_profile)
     return action_settings and action_settings.power_level or DEFAULT_POWER_LEVEL
 end
 
+--- Returns whether an enemy holds its shield up against a hit. Every melee hit on a raised shield counts as a
+-- stagger: the shield decides that itself after the calculation, and even the weakest hit is enough for it.
+-- tab: attacked_unit enemy whose shield was hit
+-- tab: damage_profile damage profile of the hit
+-- treturn: bool
+local function _is_shield_raised(attacked_unit, damage_profile)
+    if damage_profile.ignore_shield then
+        return false
+    end
+
+    local shield_extension = ScriptUnit.has_extension(attacked_unit, "shield_system")
+
+    return shield_extension and shield_extension:is_blocking() or false
+end
+
 --- Returns whether a hit staggers a fresh enemy, by the game's own calculation.
 -- Only the server knows what earlier hits left in the enemy, whether it is staggered already, and whether what
--- it is doing makes a stagger easier or impossible. So this takes an enemy at rest. Human-sized ones nearly
--- always stagger from one hit. The estimate is too low for Ogryns and Monstrosities, which need several, and too
--- high during an attack that cannot be interrupted.
+-- it is doing makes a stagger easier or impossible. So this takes an enemy at rest. Most human-sized ones
+-- stagger from one hit; Mutants and Monstrosities hardly ever do, except on the weak spots of a Beast of
+-- Nurgle. The estimate is too low for those that may need several hits, such as Crushers, Reapers, Plasma
+-- Gunners and the body of a Bulwark, and too high for Maulers and Ragers in the middle of an attack.
+-- A Captain's void shield stops every stagger while it holds, and once it is broken hits stagger far more
+-- easily. Enemies that start without theirs get no such bonus: the Twins before they first had it, which a
+-- client cannot tell from a broken one, and the Captains of the first story mission. Theirs is left out.
 -- tab: params hit event parameters
 -- treturn: bool
 local function _calculate_stagger(params)
@@ -678,23 +699,37 @@ local function _calculate_stagger(params)
         return false
     end
 
+    local mutator_manager = Managers.state.mutator
     local toughness_template = breed.toughness_template
+    local strength_multiplier
 
     if toughness_template and toughness_template.stagger_immune_while_active then
         local toughness_extension = ScriptUnit.has_extension(attacked_unit, "toughness_system")
 
-        if toughness_extension and toughness_extension:current_toughness_percent() > 0 then
-            return false
+        if toughness_extension then
+            if toughness_extension:current_toughness_percent() > 0 then
+                return false
+            end
+
+            local depleted_settings = toughness_template.depleted_settings
+
+            if depleted_settings and not toughness_template.start_depleted and not (mutator_manager and mutator_manager:mutator(NO_VOID_SHIELD_MUTATOR_NAME)) then
+                strength_multiplier = depleted_settings.stagger_strength_multiplier
+            end
         end
+    end
+
+    local weakspot_types = breed.hit_zone_weakspot_types
+    local hit_zone_name = params.hit_zone_name
+    local hit_shield = weakspot_types ~= nil and hit_zone_name ~= nil and weakspot_types[hit_zone_name] == WEAKSPOT_TYPE_SHIELD
+
+    if hit_shield and _is_shield_raised(attacked_unit, damage_profile) then
+        return true
     end
 
     local unit = Pulses.unit
     local target_index = params.target_index
-    local weakspot_types = breed.hit_zone_weakspot_types
-    local hit_zone_name = params.hit_zone_name
-    local hit_shield = weakspot_types ~= nil and hit_zone_name ~= nil and weakspot_types[hit_zone_name] == WEAKSPOT_TYPE_SHIELD
     local target_buff_extension = ScriptUnit.has_extension(attacked_unit, "buff_system")
-    local mutator_manager = Managers.state.mutator
     local mutator = mutator_manager and mutator_manager:mutator(STAGGER_MUTATOR_NAME)
 
     local stagger_type = StaggerCalculation.calculate(
@@ -713,7 +748,7 @@ local function _calculate_stagger(params)
         0, -- stagger_count
         params.attack_type,
         Armor.armor_type(attacked_unit, breed),
-        nil, -- optional_stagger_strength_multiplier
+        strength_multiplier,
         0, -- stagger_strength_pool
         target_buff_extension and target_buff_extension:stat_buffs() or NO_STAT_BUFFS,
         Pulses.buff_extension:stat_buffs(),
