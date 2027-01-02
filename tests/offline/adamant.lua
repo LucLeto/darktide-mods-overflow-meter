@@ -147,7 +147,24 @@ end
 
 local function buff_added(name, options)
     options = options or {}
-    event(options.stack and "on_buff_stack_added" or "on_buff_added", { template_name = name, unit = options.unit or P.unit }, options.buff)
+    event(options.renewed and "on_max_stack_refresh_buff" or "on_buff_added", { template_name = name, unit = options.unit or P.unit }, options.buff)
+end
+
+--- The server renewed a buff that was still running: the host queues an event, a client gets its new start time.
+local function buff_renewed(name, options)
+    options = options or {}
+
+    if Pulses.is_host then
+        options.renewed = true
+
+        return buff_added(name, options)
+    end
+
+    local buff = options.buff or P.buff
+
+    buff._buffs_by_index[7] = F.buff_instance(name)
+    CLASS.PlayerUnitBuffExtension._set_start_time_from_rpc(buff, options.index or 7, W.t)
+    buff._buffs_by_index[7] = nil
 end
 
 local function replenish(fraction, reason, unit)
@@ -271,10 +288,10 @@ local RESTORES = {
     { name = "melee kill", points = 5, fire = false, run = function () report("melee", "died") end },
     { name = "Castigator's Stance", points = 100, fire = true, run = function () buff_added(STANCE) end },
     { name = "Execution Order", points = 15, fire = false, run = function () buff_added(EXECUTION) end },
-    { name = "Execution Order, buff still up", points = 15, fire = false, run = function () buff_added(EXECUTION, { stack = true }) end },
+    { name = "Execution Order, buff still up", points = 15, fire = false, run = function () buff_renewed(EXECUTION) end },
     { name = "Target Neutralised", points = 10, fire = false, run = function () buff_added(ELITE_EFFECT) end },
     { name = "Terminal Decree, melee", points = 12, fire = false, run = function () P.buff.stacks[MELEE_STACKS] = 12 buff_added(MELEE_STAT) P.buff.stacks[MELEE_STACKS] = nil end },
-    { name = "Terminal Decree, ranged", points = 20, fire = false, run = function () P.buff.stacks[RANGED_STACKS] = 20 buff_added(RANGED_STAT, { stack = true }) P.buff.stacks[RANGED_STACKS] = nil end },
+    { name = "Terminal Decree, ranged", points = 20, fire = false, run = function () P.buff.stacks[RANGED_STACKS] = 20 buff_added(RANGED_STAT) P.buff.stacks[RANGED_STACKS] = nil end },
     { name = "Up Close", points = 5, fire = false, run = function () report("ranged", "died", { at = 5 }) end },
     { name = "Commendation from Condemnation", points = 20, fire = true, run = function () report("melee", "damaged", { profile = CHARGE, tags = { elite = true } }) end },
     { name = "Force of Will", points = 7.5, fire = false, is_predicted = true, run = function () W.stagger_result = "light" hit({ result = "stagger" }) end },
@@ -489,6 +506,7 @@ end), 0)
 eq("a teammate's buff events: nothing", counted(function ()
     buff_added(STANCE, { buff = F.buff_ext(), unit = P.ally1 })
     buff_added(EXECUTION, { buff = F.buff_ext(), unit = P.ally1 })
+    buff_renewed(EXECUTION, { buff = F.buff_ext() })
 end), 0)
 eq("buffs he puts on others arrive with their unit: nothing", counted(function ()
     buff_added(EXECUTION, { unit = P.ally1 })
@@ -498,7 +516,36 @@ eq("other buffs: nothing", counted(function ()
     buff_added("adamant_execution_order_companion_buff")
     buff_added("adamant_shield_plates_buff")
     buff_added(MELEE_STACKS)
+    buff_renewed("adamant_execution_order_companion_buff")
+    buff_renewed("adamant_forceful_stacks")
 end), 0)
+eq("a client's buff that only got a new start time: nothing", counted(function ()
+    P.buff.stacks[MELEE_STACKS] = 20
+    buff_renewed(MELEE_STAT)
+    buff_renewed(STANCE)
+    buff_renewed(ELITE_EFFECT)
+    P.buff.stacks[MELEE_STACKS] = nil
+end), 0)
+eq("a renewed buff the client does not know: nothing", counted(function ()
+    buff_renewed(EXECUTION, { index = 8 })
+    CLASS.PlayerUnitBuffExtension._set_start_time_from_rpc(P.buff, nil, W.t)
+end), 0)
+
+-- Execution Order: a marked kill every two seconds, so its buff of eight seconds is added once and then renewed.
+for _, is_host in ipairs({ true, false }) do
+    build(ALL_TIERS, ALL_RULES, { host = is_host })
+    eq((is_host and "host" or "client") .. ": ten marked kills while the buff runs", counted(function ()
+        buff_added(EXECUTION)
+        step(8)
+
+        for _ = 2, 10 do
+            buff_renewed(EXECUTION)
+            step(8)
+        end
+    end), 150)
+end
+
+build(ALL_TIERS, ALL_RULES)
 eq("a teammate's replenish calls: nothing", counted(function () replenish(0.1, "stamina_spent_replenish_toughness", P.ally1) end), 0)
 eq("a teammate's Perfect Block: nothing", counted(function () sound(nil, P.ally1) end), 0)
 eq("another sound of his own: nothing", counted(function () sound("wwise/events/player/play_coherency") end), 0)
@@ -725,7 +772,11 @@ do
     local bulwark = enemy({ elite = true }, breed)
     local is_raised = true
 
-    bulwark.ext.shield_system = { is_blocking = function () return is_raised end }
+    bulwark.ext.shield_system = {
+        is_blocking = function () return is_raised end,
+        template = function () return {} end
+    }
+    bulwark.ext.visual_loadout_system = { can_drop_slot = function () return true end }
     W.stagger_result = nil
     W.stagger_calls = 0
     eq("client: a raised shield always staggers", counted(function () hit({ target = bulwark, zone = "shield" }) end), 7.5)
@@ -747,6 +798,41 @@ do
     eq("client: no shield left, which may stagger too", counted(function () hit({ target = bulwark, zone = "shield" }) end), 7.5)
     W.stagger_result = nil
     eq("client: or not", counted(function () hit({ target = bulwark, zone = "shield" }) end), 0)
+    settle()
+end
+
+-- A Vanguard's shield makes every hit on him a stagger until it breaks, also one that ignores shields.
+do
+    local vanguard = enemy({ elite = true }, { hit_zone_weakspot_types = { shield = "shield" } })
+    local is_raised, is_held = true, true
+
+    vanguard.ext.shield_system = {
+        is_blocking = function () return is_raised end,
+        template = function () return { always_override_stagger_type = "shield_block" } end,
+        current_health = function () return 0 end -- what a client reads before the first damage
+    }
+    vanguard.ext.visual_loadout_system = { can_drop_slot = function (_, slot_name) return is_held and slot_name == "slot_shield" end }
+    W.stagger_result = nil
+    W.stagger_calls = 0
+    eq("client: a Vanguard with a shield always staggers", counted(function ()
+        hit({ target = vanguard, zone = "shield" })
+        hit({ target = vanguard, zone = "torso" })
+        hit({ target = vanguard })
+        hit({ target = vanguard, zone = "torso", profile = { name = "saw", ignore_shield = true } })
+    end), 30)
+    is_raised = false
+    eq("client: with a lowered one too", counted(function () hit({ target = vanguard, zone = "torso" }) end), 7.5)
+    eq("without a calculation for any", W.stagger_calls, 0)
+    eq("client: only the first enemy of a swing, only melee", counted(function ()
+        hit({ target = vanguard, zone = "torso", target_number = 2 })
+        hit({ target = vanguard, zone = "torso", attack_type = "ranged" })
+    end), 0)
+    is_held = false
+    eq("client: not once it is broken", counted(function () hit({ target = vanguard, zone = "torso" }) end), 0)
+    eq("then it is calculated", W.stagger_calls, 1)
+    vanguard.ext.visual_loadout_system = nil
+    eq("client: nor when nothing tells", counted(function () hit({ target = vanguard, zone = "torso" }) end), 0)
+    eq("which is calculated too", W.stagger_calls, 2)
     settle()
 end
 
@@ -1116,6 +1202,7 @@ do
     eq("what a re-simulation repeats counts nothing", counted(function ()
         hit()
         buff_added(EXECUTION)
+        buff_added(EXECUTION, { renewed = true })
         sound()
         replenish(0.1, "stamina_spent_replenish_toughness")
         replenish(0.1, "adamant_buff_drone")
@@ -1149,11 +1236,14 @@ check("switched to the Zealot", mod._active_pulses == mod._pulses_zealot)
 check("nothing left enabled", Pulses.enabled == false and Pulses.unit == nil and Pulses.buff_extension == nil and Pulses.companion_instance == nil and Pulses.has_shield_plates == false)
 check("nothing left queued or remembered", Pulses.pending_excess == 0 and Pulses.charge_fraction == 0 and Pulses.perfect_block_ready_t == -math.huge)
 eq("no regeneration left", Pulses.active_continuous_fraction(), 0)
+W.warnings = {}
 eq("the Zealot gets none of it", counted(function ()
     sound()
     buff_added(EXECUTION)
+    buff_renewed(EXECUTION)
     report("melee", "damaged", { profile = CHARGE, tags = { elite = true } })
 end), 0)
+check("and a class that follows no renewals raises no error", #W.warnings == 0, W.warnings[1])
 
 do
     local pending = Pulses.pending_excess
@@ -1161,6 +1251,9 @@ do
     CLASS.PlayerUnitFxExtension.trigger_exclusive_wwise_event({ _unit = arbitrator.unit }, Sources.perfect_block_sound_event)
     Pulses.on_attack_result(PLAIN, enemy(), arbitrator.unit, nil, 0, false, 10, "died", "melee", 1, false)
     Pulses.on_proc_event(arbitrator.buff, "on_buff_added", { template_name = EXECUTION, unit = arbitrator.unit })
+    Pulses.on_proc_event(arbitrator.buff, "on_max_stack_refresh_buff", { template_name = EXECUTION, unit = arbitrator.unit })
+    arbitrator.buff._buffs_by_index[7] = F.buff_instance(EXECUTION)
+    Pulses.on_buff_renewed(arbitrator.buff, 7)
     Pulses.on_replenish_percentage(arbitrator.unit, 0.1, false, "stamina_spent_replenish_toughness")
     Pulses.on_proc_active(arbitrator.buff, 1)
     eq("the disabled module ignores every event", Pulses.pending_excess, pending)
@@ -1237,11 +1330,14 @@ do
 
     P.buff.stacks[Sources.forceful_stack_buff_name] = 10
     P.buff:add(F.buff_instance(ELITE_EFFECT))
+    P.buff._buffs_by_index[7] = F.buff_instance(EXECUTION)
 
     local function work()
         W.t = W.t + 1.1
         Pulses.active_continuous_fraction()
         Pulses.on_proc_event(buffs, "on_buff_added", params)
+        Pulses.on_proc_event(buffs, "on_max_stack_refresh_buff", params)
+        Pulses.on_buff_renewed(buffs, 7)
         Pulses.on_proc_event(buffs, "on_hit", ranged_hit)
         Pulses.on_proc_event(buffs, "on_hit", melee_hit)
         Pulses.update()
