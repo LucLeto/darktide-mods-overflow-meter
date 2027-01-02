@@ -684,6 +684,73 @@ shielded.ext.toughness_system = { current_toughness_percent = function () return
 eq("client: a void shield stops the stagger", counted(function () hit({ target = shielded }) end), 0)
 shield = 0
 eq("client: a broken one does not", counted(function () hit({ target = shielded }) end), 7.5)
+check("no bonus without one in the template", W.stagger_args[16] == nil, W.stagger_args[16])
+
+-- A broken void shield makes hits stagger far more easily. Enemies that start without theirs are left out.
+do
+    local function asked(template, share)
+        local target = enemy({ captain = true }, { toughness_template = template })
+
+        target.ext.toughness_system = share and { current_toughness_percent = function () return share end } or nil
+        W.stagger_args[16] = "not asked"
+        hit({ target = target })
+
+        return W.stagger_args[16]
+    end
+
+    local BONUS = { stagger_strength_multiplier = 9 }
+
+    check("broken void shield: the bonus", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }, 0) == 9)
+    check("void shield up: no calculation", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }, 0.01) == "not asked")
+    check("starts without one: no bonus", asked({ stagger_immune_while_active = true, start_depleted = true, depleted_settings = BONUS }, 0) == nil)
+    check("starts without one, now up: no calculation", asked({ stagger_immune_while_active = true, start_depleted = true, depleted_settings = BONUS }, 1) == "not asked")
+    check("settings without a bonus", asked({ stagger_immune_while_active = true, depleted_settings = {} }, 0) == nil)
+    check("no extension: no bonus", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }) == nil)
+    check("another kind of Toughness: no bonus", asked({ depleted_settings = BONUS }, 0) == nil)
+
+    local loaded = "mutator_depleted_captain_shields"
+
+    Managers.state.mutator = { mutator = function (_, name) return name == loaded and {} or nil end }
+    check("first story mission, no void shields: no bonus", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }, 0) == nil)
+    check("nor a stagger while one is up", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }, 1) == "not asked")
+    loaded = "another_mutator"
+    check("another mutator: the bonus", asked({ stagger_immune_while_active = true, depleted_settings = BONUS }, 0) == 9)
+    Managers.state.mutator = nil
+    settle()
+end
+
+-- Every melee hit on a raised shield is a stagger; the calculation would say no.
+do
+    local breed = { hit_zone_weakspot_types = { shield = "shield", head = "headshot" } }
+    local bulwark = enemy({ elite = true }, breed)
+    local is_raised = true
+
+    bulwark.ext.shield_system = { is_blocking = function () return is_raised end }
+    W.stagger_result = nil
+    W.stagger_calls = 0
+    eq("client: a raised shield always staggers", counted(function () hit({ target = bulwark, zone = "shield" }) end), 7.5)
+    eq("without a calculation", W.stagger_calls, 0)
+    eq("client: the body behind it is calculated", counted(function () hit({ target = bulwark, zone = "torso" }) end), 0)
+    eq("client: so are the head and an unknown zone", counted(function ()
+        hit({ target = bulwark, zone = "head", weakspot = true })
+        hit({ target = bulwark })
+    end), 0)
+    eq("client: and a hit that ignores shields", counted(function () hit({ target = bulwark, zone = "shield", profile = { name = "shout", ignore_shield = true } }) end), 0)
+    eq("four calculations", W.stagger_calls, 4)
+    eq("client: only the first enemy of a swing", counted(function () hit({ target = bulwark, zone = "shield", target_number = 2 }) end), 0)
+    eq("client: only melee", counted(function () hit({ target = bulwark, zone = "shield", attack_type = "ranged" }) end), 0)
+    is_raised = false
+    eq("client: a lowered shield is calculated", counted(function () hit({ target = bulwark, zone = "shield" }) end), 0)
+    W.stagger_result = "light"
+    eq("client: and may stagger", counted(function () hit({ target = bulwark, zone = "shield" }) end), 7.5)
+    bulwark.ext.shield_system = nil
+    eq("client: no shield left, which may stagger too", counted(function () hit({ target = bulwark, zone = "shield" }) end), 7.5)
+    W.stagger_result = nil
+    eq("client: or not", counted(function () hit({ target = bulwark, zone = "shield" }) end), 0)
+    settle()
+end
+
+W.stagger_result = "medium"
 
 -- What the calculation is asked: the order of the game's own parameters.
 do
