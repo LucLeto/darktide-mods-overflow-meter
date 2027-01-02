@@ -6,7 +6,8 @@
 -- * Buffs the server gives him. Castigator's Stance (the whole bar), Execution Order (each marked enemy
 --   killed), Target Neutralised (each Elite or Specialist killed) and Terminal Decree (drawing a weapon with
 --   Terminus Warrant stacks) each add one right before they restore. The game queues an event for every added
---   buff or stack, on a client too.
+--   buff, on a client too. A marked kill while Execution Order's buff is still running only renews it: the host
+--   gets another event for that, a client only the new start time.
 -- * Attack reports: melee kills, Up Close (kills nearby) and Commendation from Condemnation (20 % for every
 --   Elite, Specialist or Monstrosity hit by Break the Line or its closing shout). Kills of the Cyber-Mastiff
 --   are reported as his own and count for his talents, but not as melee kills.
@@ -32,10 +33,10 @@
 -- the burst queues of the sharing archetypes always read 0.
 --
 -- Explicit module loaded by `OverflowMeter.lua` and stored as `mod._pulses_adamant`.
--- `on_proc_active`, `on_proc_event`, `on_attack_result` and `on_replenish_percentage` are called from the
--- shared hooks in `OverflowMeter.lua`, `update` every frame by the HUD element; the hook for the Perfect Block
--- sound is registered here. `set_context` enables it for the local player's unit, and it ignores every event
--- while disabled.
+-- `on_proc_active`, `on_proc_event`, `on_buff_renewed`, `on_attack_result` and `on_replenish_percentage` are
+-- called from the shared hooks in `OverflowMeter.lua`, `update` every frame by the HUD element; the hook for the
+-- Perfect Block sound is registered here. `set_context` enables it for the local player's unit, and it ignores
+-- every event while disabled.
 -- module: OverflowMeter_pulses_adamant
 -- alias: Pulses
 -- author: LucLeto
@@ -72,10 +73,12 @@ local ATTACK_TYPE_MELEE = AttackSettings.attack_types.melee
 local STAGGER_RESULT_STAGGER = AttackSettings.stagger_results and AttackSettings.stagger_results.stagger or "stagger"
 local proc_events = BuffSettings.proc_events or {}
 local PROC_EVENT_BUFF_ADDED = proc_events.on_buff_added or "on_buff_added"
-local PROC_EVENT_BUFF_STACK_ADDED = proc_events.on_buff_stack_added or "on_buff_stack_added"
+local PROC_EVENT_BUFF_RENEWED = proc_events.on_max_stack_refresh_buff or "on_max_stack_refresh_buff"
 local PROC_EVENT_HIT = proc_events.on_hit or "on_hit"
 local BREED_TYPE_MINION = "minion"
 local WEAKSPOT_TYPE_SHIELD = "shield"
+--- The slot an enemy carries a shield in, until the shield breaks.
+local SHIELD_SLOT_NAME = "slot_shield"
 local DEFAULT_POWER_LEVEL = PowerLevelSettings.default_power_level or 500
 --- Mutator that makes enemies harder to stagger in some missions.
 local STAGGER_MUTATOR_NAME = "mutator_higher_stagger_thresholds"
@@ -125,7 +128,8 @@ local CAPTURED_REASONS = {
 
 --- The buffs that stand for one restore each, by template: what they restore, whether the Toughness stat buffs
 -- scale it, the game's reason and the label. With a `stack_buff_name` it is the fraction per stack of that
--- buff: the server takes the stacks away only after the restore, and tells the client in that order.
+-- buff: the server takes the stacks away only after the restore, and tells the client in that order. With
+-- `is_renewable` the trigger can come again while the buff is running, which then starts over.
 local RESTORE_BUFFS = {
     [Sources.stance_buff_name] = {
         fraction = Sources.stance_fraction,
@@ -137,7 +141,8 @@ local RESTORE_BUFFS = {
         fraction = Sources.execution_order_fraction,
         uses_stat_buffs = true,
         reason = REASON_EXECUTION_ORDER,
-        source = REASON_EXECUTION_ORDER
+        source = REASON_EXECUTION_ORDER,
+        is_renewable = true
     },
     [Sources.elite_kill_regen_buff_name] = {
         fraction = Sources.elite_kill_fraction,
@@ -663,19 +668,30 @@ local function _power_level(damage_profile)
     return action_settings and action_settings.power_level or DEFAULT_POWER_LEVEL
 end
 
---- Returns whether an enemy holds its shield up against a hit. Every melee hit on a raised shield counts as a
--- stagger: the shield decides that itself after the calculation, and even the weakest hit is enough for it.
--- tab: attacked_unit enemy whose shield was hit
+--- Returns whether an enemy's shield makes a stagger of a melee hit, however weak. The shield decides that itself
+-- after the calculation: a Bulwark's for every hit on it while it is raised, a Vanguard's for every hit on the
+-- Vanguard until it breaks. A client is told when it breaks, but not how whole it is before the first damage, so
+-- the shield's health is not asked.
+-- tab: attacked_unit enemy that was hit
 -- tab: damage_profile damage profile of the hit
+-- bool: hit_shield whether the hit landed on the shield
 -- treturn: bool
-local function _is_shield_raised(attacked_unit, damage_profile)
-    if damage_profile.ignore_shield then
+local function _is_staggered_by_shield(attacked_unit, damage_profile, hit_shield)
+    local shield_extension = ScriptUnit.has_extension(attacked_unit, "shield_system")
+
+    if not shield_extension then
         return false
     end
 
-    local shield_extension = ScriptUnit.has_extension(attacked_unit, "shield_system")
+    if shield_extension:template().always_override_stagger_type then
+        local visual_loadout_extension = ScriptUnit.has_extension(attacked_unit, "visual_loadout_system")
 
-    return shield_extension and shield_extension:is_blocking() or false
+        if visual_loadout_extension and visual_loadout_extension:can_drop_slot(SHIELD_SLOT_NAME) then
+            return true
+        end
+    end
+
+    return hit_shield and not damage_profile.ignore_shield and shield_extension:is_blocking()
 end
 
 --- Returns whether a hit staggers a fresh enemy, by the game's own calculation.
@@ -723,7 +739,7 @@ local function _calculate_stagger(params)
     local hit_zone_name = params.hit_zone_name
     local hit_shield = weakspot_types ~= nil and hit_zone_name ~= nil and weakspot_types[hit_zone_name] == WEAKSPOT_TYPE_SHIELD
 
-    if hit_shield and _is_shield_raised(attacked_unit, damage_profile) then
+    if _is_staggered_by_shield(attacked_unit, damage_profile, hit_shield) then
         return true
     end
 
@@ -874,18 +890,11 @@ Pulses.on_proc_active = function(buff_extension, index)
     _add_pulse(fraction, uses_stat_buffs, nil, SOURCE_BLESSING)
 end
 
---- Records the restore an added buff stands for. When hosting, the game adds the buff first and restores right
--- after. A client hears of the buff when the bar may already show the restore. The buffs he puts on enemies
--- come here too, with the enemy as the unit.
+--- Records the restore an added or renewed buff stands for. When hosting, the game adds or renews the buff
+-- first and restores right after. A client hears of the buff when the bar may already show the restore.
 -- tab: buff_extension local player's buff extension
--- tab: params buff event parameters
-local function _on_buff_added(buff_extension, params)
-    local restore = RESTORE_BUFFS[params.template_name]
-
-    if not restore or params.unit ~= Pulses.unit then
-        return
-    end
-
+-- tab: restore entry of `RESTORE_BUFFS`
+local function _add_buff_restore(buff_extension, restore)
     local fraction = restore.fraction
     local stack_buff_name = restore.stack_buff_name
 
@@ -902,6 +911,7 @@ end
 
 --- Follows the buff events queued for the local player's unit: the buffs that stand for a restore, his hits for
 -- Force of Will, and what the weapon blessings follow. While the unit re-simulates, all were seen before.
+-- The buffs he puts on enemies come here too, with the enemy as the unit.
 -- The game reuses the parameter tables, so nothing of them is kept. A hit the client only found while re-simulating
 -- can have restored before the blessing tells, so that one does not wait for the bar.
 -- tab: buff_extension buff extension the event was queued for
@@ -912,9 +922,11 @@ Pulses.on_proc_event = function(buff_extension, event, params)
         return
     end
 
-    if event == PROC_EVENT_BUFF_ADDED or event == PROC_EVENT_BUFF_STACK_ADDED then
-        if params then
-            _on_buff_added(buff_extension, params)
+    if event == PROC_EVENT_BUFF_ADDED or event == PROC_EVENT_BUFF_RENEWED then
+        local restore = params and params.unit == Pulses.unit and RESTORE_BUFFS[params.template_name]
+
+        if restore then
+            _add_buff_restore(buff_extension, restore)
         end
 
         return
@@ -930,6 +942,23 @@ Pulses.on_proc_event = function(buff_extension, event, params)
 
     if event == PROC_EVENT_HIT and Pulses.has_stagger and params then
         _on_hit(params)
+    end
+end
+
+--- Records a marked kill on a client while Execution Order's buff is still running. Two such kills in the same
+-- moment renew the buff once, so the second is missed.
+-- tab: buff_extension buff extension whose buff the server renewed
+-- ?int: index index of the buff instance
+Pulses.on_buff_renewed = function(buff_extension, index)
+    if not Pulses.enabled or buff_extension ~= Pulses.buff_extension then
+        return
+    end
+
+    local buff_instance = index and buff_extension._buffs_by_index[index]
+    local restore = buff_instance and buff_instance.template_name and RESTORE_BUFFS[buff_instance:template_name()]
+
+    if restore and restore.is_renewable then
+        _add_buff_restore(buff_extension, restore)
     end
 end
 

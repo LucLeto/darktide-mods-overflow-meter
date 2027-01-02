@@ -13,6 +13,7 @@
 --
 -- DMF keeps only one hook per mod and method, so the hooks several pulse modules need
 -- (`PlayerUnitBuffExtension._set_proc_active_start_time`, `PlayerUnitBuffExtension.add_proc_event`,
+-- `PlayerUnitBuffExtension._on_add_buff`, `PlayerUnitBuffExtension._set_start_time_from_rpc`,
 -- `AttackReportManager.add_attack_result`, `MinionDeathManager.set_dead` and
 -- `Toughness.replenish_percentage`) are registered here once and dispatched to the pulse module the HUD
 -- element enabled, `mod._active_pulses`.
@@ -313,6 +314,24 @@ mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_on_add_buff", function (self, buf
 
     if on_buff_added then
         on_buff_added(self, buff_instance)
+    end
+end)
+
+-- The server moved the start of a buff the local player already had: mostly it runs from the start again, a few
+-- buffs are only made longer. Only a client gets this; when hosting, the game queues an event for a renewal,
+-- which comes through `add_proc_event`. Dispatched to the enabled pulse module when it follows renewals, which
+-- checks the buff extension and the buff itself.
+mod:hook_safe(CLASS.PlayerUnitBuffExtension, "_set_start_time_from_rpc", function (self, index, start_time)
+    local pulses = mod._active_pulses
+
+    if not pulses or not pulses.enabled then
+        return
+    end
+
+    local on_buff_renewed = pulses.on_buff_renewed
+
+    if on_buff_renewed then
+        on_buff_renewed(self, index)
     end
 end)
 
